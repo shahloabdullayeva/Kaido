@@ -27,9 +27,17 @@ def fuel_only(chat_id):
     return bool(row and row["fuel_only"])
 
 
+def muted(chat_id):
+    from .db import one
+    row = one("select muted from bot_groups where chat_id = %s", (int(chat_id),))
+    return bool(row and row["muted"])
+
+
 def held(chat_id):
     if not chat_id or int(chat_id) > 0:
         return False
+    if muted(chat_id):
+        return True
     if fuel_only(chat_id) and not FUEL.get():
         return True
     if not config.TEST_GROUPS or int(chat_id) in config.TEST_GROUPS:
