@@ -523,7 +523,7 @@ def review(inspection):
     result = {"summary": parsed.summary, "needs_attention": parsed.needs_attention, "findings": findings,
               "model": MODEL, "cost_usd": round(cost, 4), "missing_steps": missing, "odometer": parsed.odometer}
     execute("update inspections set ai_status = %s, ai_result = %s::jsonb, ai_checked_at = now() where id = %s",
-            ("flagged" if parsed.needs_attention else "clear", json.dumps(result), inspection["id"]))
+            ("flagged" if parsed.needs_attention else ("retake" if missing else "clear"), json.dumps(result), inspection["id"]))
     if parsed.odometer and parsed.odometer > 0:
         execute("update inspections set odometer = %s where id = %s", (parsed.odometer, inspection["id"]))
     order_id = open_work_order(inspection, result)
@@ -592,7 +592,8 @@ def _copy_files(inspection, order_id, photo_ids):
 def _alert(inspection, result, order_id):
     flags = inspection["media_flags"] or []
     flagged = [f for f in result["findings"] if f["verdict"] in ("issue", "wrong_photo")]
-    if not flagged and not order_id and not [f for f in flags if f != "uploaded"]:
+    missing = result.get("missing_steps") or []
+    if not flagged and not order_id and not missing and not [f for f in flags if f != "uploaded"]:
         return
     truck = one("select unit_number from trucks where id = %s", (inspection["truck_id"],))
     lines = [f"<b>Walkaround PTI</b> · Unit {escape(truck['unit_number'] if truck else '?')}",
@@ -601,6 +602,8 @@ def _alert(inspection, result, order_id):
              "AI suggestions to check: " + escape(result["summary"])]
     for finding in flagged[:6]:
         lines.append(f"- {escape(finding['label'])}: {escape(finding['note'])}")
+    if missing:
+        lines.append("Retake: " + escape(", ".join(missing)))
     if inspection["voice_text"]:
         lines.append("Voice note: " + escape(inspection["voice_text"][:300]))
     if order_id:
@@ -608,6 +611,18 @@ def _alert(inspection, result, order_id):
     lines.append(f"{config.APP_URL}/pti/report/{inspection['id']}")
     from .alert_group import office
     office(inspection["company_id"], "pti", "\n".join(lines))
+    notify(inspection, truck, result)
+
+
+def notify(inspection, truck, result):
+    from . import cat
+    unit = truck["unit_number"] if truck else "?"
+    state = "needs attention" if result.get("needs_attention") else ("retake needed" if result.get("missing_steps") else "clear")
+    message = f"Walkaround PTI, unit {unit}: {state}. {result['summary']}"[:500]
+    for admin in rows("""select distinct m.user_id from memberships m join users u on u.id = m.user_id
+                         where m.company_id = %s and m.role = 'admin' and u.status = 'active'""", (inspection["company_id"],)):
+        cat.send(admin["user_id"], message, href=f"/pti/report/{inspection['id']}",
+                 company_id=inspection["company_id"])
 
 
 def run_pending(limit=5):

@@ -81,7 +81,7 @@
         <td>{% if not item.defect_count %}<span class="badge ok">no defects</span>
           {% elif item.certified_at %}<span class="badge muted">{{ item.defect_count }} defect{{ '' if item.defect_count == 1 else 's' }}, signed off</span>
           {% else %}<span class="badge bad">{{ item.defect_count }} defect{{ '' if item.defect_count == 1 else 's' }}, open</span>{% endif %}
-          {% if item.ai_status == 'flagged' %}<span class="badge bad">AI flagged</span>{% elif item.ai_status == 'clear' %}<span class="badge ok">AI clear</span>{% endif %}</td>
+          {% if item.ai_status == 'flagged' %}<span class="badge bad">AI flagged</span>{% elif item.ai_status == 'retake' %}<span class="badge warn">AI retake</span>{% elif item.ai_status == 'clear' %}<span class="badge ok">AI clear</span>{% endif %}</td>
         <td>{% if item.mode == 'live' %}live camera{% elif item.mode == 'upload' %}uploaded{% else %}form{% endif %}
           {% for flag in item.media_flags or [] if flag != 'uploaded' %}<span class="badge bad">{{ {'old_media': 'old media', 'location_mismatch': 'location mismatch', 'no_metadata': 'no metadata', 'no_gps': 'no phone location'}.get(flag, flag) }}</span>{% endfor %}
           {% if item.gps_miles is not none %}<div class="subtle">{{ item.gps_miles }} mi from truck GPS · {{ item.started_at|stamp if item.started_at else '' }}</div>{% endif %}</td></tr>

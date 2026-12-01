@@ -677,7 +677,7 @@ def settings():
     )
     company = one("select * from companies where id = %s", (g.company["id"],))
     from .. import bot_groups
-    groups = bot_groups.every_group() if g.user.get("platform_role") else []
+    groups = bot_groups.every_group() if g.session["platform_role"] else []
     from ..config import config as app_config
     held_all = bool(app_config.TEST_GROUPS)
     test_groups = set(app_config.TEST_GROUPS or [])
@@ -693,7 +693,7 @@ def settings():
 @role_required("admin")
 def link_group():
     from .. import bot_groups
-    if not g.user.get("platform_role"):
+    if not g.session["platform_role"]:
         return redirect("/fuel/settings")
     chat_id = forms.integer(request.form.get("chat_id"))
     group = one("select * from bot_groups where chat_id = %s", (chat_id,)) if chat_id else None
@@ -722,7 +722,7 @@ def link_group():
 @login_required
 @role_required("admin")
 def group_fuel_only():
-    if not g.user.get("platform_role"):
+    if not g.session["platform_role"]:
         return redirect("/fuel/settings")
     chat_id = forms.integer(request.form.get("chat_id"))
     on = request.form.get("on") == "1"

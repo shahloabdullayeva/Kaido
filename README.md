@@ -1000,6 +1000,8 @@ token, and Love's.
 
 ## Walkaround PTI (camera, vision AI)
 
+After the AI review a walkaround is `flagged` (needs attention), `retake` (some steps had no usable frame) or `clear` (every step covered). The office alert lists the steps to retake, and every company admin also gets it in the Kaido bell.
+
 PTI page: reports not yet reviewed sit in "Waiting for review" at the top; the all-units "Today" board is gone (27 Nov).
 PTI -> Driver link (`/pti/links`): pick a unit, pick a driver or type a new one (name, phone; a new driver row is made),
 Generate. Picking a unit selects its current driver; driver, name and phone are all optional (with none, the unit's
