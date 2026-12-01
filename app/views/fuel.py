@@ -12,6 +12,7 @@ from .. import brand_prices, efs_network, forms, fuel, fuel_bot, fuel_guard, fue
 from ..config import ROOT
 from ..audit import audit
 from ..auth import login_required
+from ..bot_groups import LIVE as LIVE_GROUPS
 from ..db import execute, insert, one, rows
 from ..logs import get
 from ..tenancy import active_drivers, active_trucks, carrier_groups, company_required, role_required
@@ -19,6 +20,7 @@ from ..tenancy import active_drivers, active_trucks, carrier_groups, company_req
 bp = Blueprint("fuel", __name__)
 
 FUEL_TYPES = ["diesel", "def", "reefer", "gas"]
+
 
 
 @bp.get("/fuel")
@@ -425,6 +427,16 @@ def suggestion_map(truck, options):
     }
 
 
+def group_trucks():
+    return rows(
+        """select t.id, t.unit_number from trucks t left join drivers d on d.id = t.driver_id
+           where t.company_id = %s and t.status = 'active' and coalesce(d.status, 'active') = 'active'
+             and exists (select 1 from bot_groups b where b.chat_id = t.telegram_chat_id and b.status = any(%s))
+           order by lower(t.unit_number)""",
+        (g.company["id"], list(LIVE_GROUPS)),
+    )
+
+
 @bp.get("/fuel/offers")
 @login_required
 @company_required
@@ -459,12 +471,13 @@ def offers_log():
             """select t.id, t.unit_number, t.fuel_percent, t.fuel_percent_at, t.located_at, t.location, t.latitude,
                       t.telegram_chat_id, d.name as driver_name
                from trucks t left join drivers d on d.id = t.driver_id
-               where t.company_id = %s and t.status = 'active'
+               where t.company_id = %s and t.status = 'active' and coalesce(d.status, 'active') = 'active'
+                 and exists (select 1 from bot_groups b where b.chat_id = t.telegram_chat_id and b.status = any(%s))
                order by t.latitude is null, t.fuel_percent is null, t.fuel_percent, lower(t.unit_number)""",
-            (g.company["id"],),
+            (g.company["id"], list(LIVE_GROUPS)),
         )
     return render_template("fuel/offers.html", title="Fuel suggestions", active="/fuel", entries=entries,
-                           trucks=active_trucks(), truck_id=truck_id, skip_labels=SKIP_LABELS, truck=truck,
+                           trucks=group_trucks(), truck_id=truck_id, skip_labels=SKIP_LABELS, truck=truck,
                            live=live, live_map=live_map, fleet=fleet, efs=efs_network.status(g.company["id"]),
                            unit_label=fuel.unit_label)
 
