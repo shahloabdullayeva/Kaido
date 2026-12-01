@@ -3,6 +3,7 @@
 <div class="page-head">
   <div><h1>PTI</h1><p>{{ open_count }} report{{ '' if open_count == 1 else 's' }} with defects not signed off.</p></div>
   {% if at_least(role, 'admin') %}<div class="actions-row"><a class="btn" href="/pti/links">Driver link</a>
+    <a class="btn ghost" href="/pti/upload">Upload video</a>
     <a class="btn ghost" href="/pti/stickers">QR stickers</a>
     <a class="btn ghost" href="/pti/steps">Walkaround steps</a></div>{% endif %}
 </div>

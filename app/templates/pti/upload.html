@@ -1,0 +1,30 @@
+{% extends "layout.html" %}
+{% block body %}
+<div class="page-head">
+  <div><h1>Upload PTI video</h1></div>
+  <a class="btn ghost" href="/pti">Back to PTI</a>
+</div>
+
+<section class="panel">
+  <form method="post" action="/pti/upload" enctype="multipart/form-data" class="pad" data-busy>
+    <input type="hidden" name="csrf" value="{{ session.csrf }}">
+    <div class="form-grid">
+      <label class="field"><span>Unit</span>
+        <select name="truck_id" required data-unit-driver>
+          <option value="">Pick a unit</option>
+          {% for truck in trucks %}<option value="{{ truck.id }}" data-driver="{{ truck.driver_id or '' }}">{{ truck.unit_number }}</option>{% endfor %}
+        </select></label>
+      <label class="field"><span>Type</span>
+        <select name="kind"><option value="pre_trip">Pre-trip</option><option value="post_trip">Post-trip</option></select></label>
+      <label class="field"><span>Driver</span>
+        <select name="driver_id">
+          <option value="">None</option>
+          {% for driver in drivers %}<option value="{{ driver.id }}">{{ driver.name }}</option>{% endfor %}
+        </select></label>
+      <label class="field"><span>Video</span>
+        <input type="file" name="video" accept="video/*" required></label>
+    </div>
+    <div class="actions-row" style="margin-top:12px"><button class="btn" type="submit">Upload and check</button></div>
+  </form>
+</section>
+{% endblock %}

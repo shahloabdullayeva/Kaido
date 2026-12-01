@@ -712,3 +712,72 @@ def estimate():
         + 900 / 1e6 * PRICES.get(MODEL, (5, 25))[1]
     typical = per_check * len(DEFAULT_STEPS) * 1.5 + review_cost
     return {"per_check": per_check, "review": review_cost, "typical": typical}
+
+
+UPLOAD_FRAMES = 20
+
+
+def _video_seconds(ffmpeg, path):
+    import re
+    import subprocess
+    probe = subprocess.run([ffmpeg, "-i", str(path)], capture_output=True, text=True, timeout=60)
+    found = re.search(r"Duration: (\d+):(\d+):(\d+(?:\.\d+)?)", probe.stderr)
+    if not found:
+        return None
+    hours, minutes, seconds = found.groups()
+    return int(hours) * 3600 + int(minutes) * 60 + float(seconds)
+
+
+def video_frames(path, count=UPLOAD_FRAMES):
+    import subprocess
+    import tempfile
+    from pathlib import Path
+    import imageio_ffmpeg
+    ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
+    seconds = _video_seconds(ffmpeg, path)
+    if not seconds or seconds <= 0:
+        return []
+    rate = count / seconds
+    with tempfile.TemporaryDirectory() as folder:
+        subprocess.run(
+            [ffmpeg, "-loglevel", "error", "-i", str(path), "-vf",
+             f"fps={rate:.6f},scale='min({FRAME_EDGE},iw)':-2", "-frames:v", str(count), "-q:v", "3",
+             str(Path(folder) / "f%03d.jpg")],
+            capture_output=True, timeout=240, check=False,
+        )
+        return [(index * seconds / count, frame.read_bytes())
+                for index, frame in enumerate(sorted(Path(folder).glob("f*.jpg")))]
+
+
+def from_video(truck, kind, driver_id, driver_name, upload, ip):
+    session = insert(
+        """insert into walk_sessions (key, company_id, truck_id, driver_id, driver_name, kind, mode, lang, meta, ip, started_at)
+           values (%s, %s, %s, %s, %s, %s, 'upload', 'en', '{}'::jsonb, %s, now()) returning *""",
+        (uuid.uuid4().hex, truck["company_id"], truck["id"], driver_id, driver_name,
+         kind if kind in ("pre_trip", "post_trip") else "pre_trip", ip),
+    )
+    if not save_video(session, upload):
+        execute("delete from walk_sessions where id = %s", (session["id"],))
+        return None, "That file is not a video Kaido can read (mp4, mov or webm, up to 200 MB)."
+    session = one("select * from walk_sessions where id = %s", (session["id"],))
+    path = pti.PHOTO_DIR / session["meta"]["video"]["path"]
+    try:
+        frames = video_frames(path)
+    except Exception:
+        log.warning("frames from %s failed", path, exc_info=True)
+        frames = []
+    if not frames:
+        path.unlink(missing_ok=True)
+        execute("delete from walk_sessions where id = %s", (session["id"],))
+        return None, "Kaido could not read frames from that video."
+    folder = _photo_dir(truck["company_id"])
+    for index, (_, data) in enumerate(frames):
+        jpeg = _jpeg(data, FRAME_EDGE)
+        name = f"{uuid.uuid4().hex}.jpg"
+        (folder / name).write_bytes(jpeg)
+        insert(
+            """insert into walk_frames (session_id, client_id, step, path, bytes)
+               values (%s, %s, null, %s, %s) returning id""",
+            (session["id"], f"video{index}", f"{truck['company_id']}/{name}", len(jpeg)),
+        )
+    return finish(truck, session, {}), None

@@ -26,6 +26,10 @@ for any truck and any driver, including ones from outside the company.
 - **Pre-trip inspections (PTI)** from the driver's phone through a per-truck link:
   the 11 FMCSA 396.11 items, a photo or video for each, Claude checking the photos,
   a Telegram alert on any defect, sign-off by an admin.
+- **PTI from an uploaded video** (PTI -> Upload video, admins): pick the unit, type and driver, upload an
+  mp4/mov/webm up to 200 MB. `walkaround.from_video` saves it on a new walkaround report, takes 20 evenly
+  spaced frames with the ffmpeg bundled in `imageio-ffmpeg`, and runs the same Claude walkaround review
+  right away (step per frame, defects, odometer, work order and PTI alert as usual). Reports are marked "uploaded".
 - **Truck Telegram groups**: one group per truck, with its own PTI reminders and
   nudges when the truck drives without a pre-trip.
 - **Fleet map** on the dashboard, coloured by what each truck needs.

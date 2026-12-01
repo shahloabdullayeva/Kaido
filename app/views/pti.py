@@ -231,6 +231,46 @@ def stickers():
     return render_template("pti/stickers.html", title="PTI stickers", cards=cards)
 
 
+@bp.get("/pti/upload")
+@login_required
+@role_required("admin")
+def upload_page():
+    trucks = rows(
+        """select id, unit_number, driver_id from trucks where company_id = %s and status not in ('sold', 'archived')
+           order by lower(unit_number)""",
+        (g.company["id"],),
+    )
+    return render_template("pti/upload.html", title="Upload PTI video", active="/pti", trucks=trucks,
+                           drivers=driver_options(g.company["id"]))
+
+
+@bp.post("/pti/upload")
+@login_required
+@role_required("admin")
+def upload_video():
+    truck = scoped_truck(forms.integer(request.form.get("truck_id")))
+    if not truck:
+        flash("Pick a unit.", "bad")
+        return redirect("/pti/upload")
+    driver = None
+    driver_id = forms.integer(request.form.get("driver_id"))
+    if driver_id:
+        driver = one("select id, name from drivers where id = %s and company_id = %s", (driver_id, g.company["id"]))
+    inspection_id, problem = walkaround.from_video(
+        truck, request.form.get("kind"), driver["id"] if driver else None, driver["name"] if driver else None,
+        request.files.get("video"), client_ip())
+    if problem:
+        flash(problem, "bad")
+        return redirect("/pti/upload")
+    audit("pti.video_uploaded", "inspection", inspection_id)
+    item = one("select * from inspections where id = %s", (inspection_id,))
+    result = None
+    if not pti_ai.over_budget():
+        result = walkaround.review(item)
+    flash("Uploaded and checked." if result else "Uploaded. The AI check will run in a few minutes.", "ok")
+    return redirect(f"/pti/report/{inspection_id}")
+
+
 @bp.get("/pti/links")
 @login_required
 @role_required("admin")
