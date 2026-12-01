@@ -626,6 +626,7 @@ def run(force=False):
 
 REFUEL_RISE = 15
 REFUEL_LOOKBACK_HOURS = 3
+SETTLE_MINUTES = 10
 STATION_NEAR_MILES = 1.0
 PLAN_MATCH_MILES = 2
 OFF_TRIP_MILES = 15
@@ -670,6 +671,18 @@ def active_trip(truck_id):
     )
 
 
+def settled(track, low_index):
+    last = track[-1]
+    if float(last["speed_mph"] or 0) > 5:
+        return True
+    cutoff = last["recorded_at"] - timedelta(minutes=SETTLE_MINUTES)
+    before = [i for i in range(low_index + 1, len(track)) if track[i]["recorded_at"] <= cutoff]
+    if not before:
+        return False
+    level = float(last["fuel_percent"])
+    return all(abs(float(p["fuel_percent"]) - level) < 3 for p in track[before[-1]:])
+
+
 def refuel_notices():
     sent = []
     trucks = rows(
@@ -693,8 +706,7 @@ def refuel_notices():
         rise = float(last["fuel_percent"]) - float(low["fuel_percent"])
         if rise < REFUEL_RISE or low_index == len(track) - 1:
             continue
-        settled = float(last["speed_mph"] or 0) > 5 or abs(float(last["fuel_percent"]) - float(track[-2]["fuel_percent"])) < 3
-        if not settled:
+        if not settled(track, low_index):
             continue
         if one("select id from fuel_refuels where truck_id = %s and started_at > %s - interval '2 hours'",
                (truck["id"], low["recorded_at"])):

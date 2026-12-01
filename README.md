@@ -506,7 +506,9 @@ number of stops), pick a truck, and Kaido plans the whole trip:
     still during the fill, not where it was after), tank before and after, about how many gallons and
     dollars, and "Planned stop" (any stop on the plan) or "Not the planned stop. Plan was name, city".
     The planned line is left out when the truck is more than 15 miles off the trip's route. It waits
-    until the reading has settled or the truck is moving again, so a half-done fill is not reported.
+    until the truck is moving again, or the level has stayed within 3 points for 10 minutes
+    (`SETTLE_MINUTES`), so a half-done fill is not reported. Two matching readings are not enough:
+    Samsara sends them in pairs seconds apart, even mid-fill.
     It runs for trucks with a group when the fuel assistant is on, or when the truck has an active
     trip. Each fill is logged once in `fuel_refuels`.
   - **Skip**, or driving 8 miles past the stop without fueling, re-plans the rest of the route from
