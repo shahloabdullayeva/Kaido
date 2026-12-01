@@ -514,11 +514,16 @@ REVIEW_SYSTEM = (
     "'summary' is one sentence. 'needs_attention' is true when any frame is 'issue' or 'wrong_photo'."
 )
 UPLOAD_SYSTEM = (
-    " This inspection is a video the office uploaded, not the guided step-by-step inspection. Frames are not tied to steps and may "
-    "show any part of the truck or trailer (engine bay, underneath, frame, cab, catwalk, coupling, and so on). Judge "
-    "each frame on what it shows: 'ok' for any truck or trailer part with nothing wrong, 'issue' for a visible problem, "
-    "'unclear' only when nothing can be made out. Never use 'wrong_photo' because a frame is not one of the steps. "
-    "Set 'step' to the matching step key when it fits one, else 'none'. 'needs_attention' is true only for an 'issue'."
+    "You review frames from a truck driver's inspection video (DOT pre-trip or post-trip of a Class 8 tractor and "
+    "trailer). The driver films it however they want: any part of the truck or trailer in any order (outside, tires, "
+    "engine bay, underneath, frame, cab, dash, coupling). For every frame: 'ok' if it shows a truck or trailer part "
+    "and nothing looks wrong; 'issue' if you can see a likely problem (flat or low tire, worn tread, sidewall damage, "
+    "missing lug nuts, leaks, broken or dark lights, cracked glass or mirror, damaged air lines or hoses, hanging "
+    "parts, body damage, warning lights lit on the dash); 'unclear' if nothing can be made out. Never use "
+    "'wrong_photo'. Set 'step' to 'none'. Rate severity: critical = should not be driven, major = fix today, "
+    "minor = fix soon, none = nothing wrong. Only report what is visible. Notes are for a fleet manager, plain "
+    "words, under 20 words. Read the odometer from a dash frame if you can, else null. 'summary' is one sentence "
+    "and also mentions anything important the driver says. 'needs_attention' is true only when a frame is 'issue'."
 )
 MAX_REVIEW_FRAMES = 20
 
@@ -548,9 +553,9 @@ def review(inspection):
         picked = [picked[int(i * stride)] for i in range(MAX_REVIEW_FRAMES)]
     uploaded = inspection["mode"] == "upload"
     listing = "\n".join(f"- {s['key']}: {s['title']['en']}, should show {s['look']}" for s in steps)
-    content = [{"type": "text", "text": "Steps:\n" + listing}]
+    content = [] if uploaded else [{"type": "text", "text": "Steps:\n" + listing}]
     for number, (photo, path) in enumerate(picked, 1):
-        content.append({"type": "text", "text": f"Frame {number}: step {photo['step'] or 'unknown'}."})
+        content.append({"type": "text", "text": f"Frame {number}." if uploaded else f"Frame {number}: step {photo['step'] or 'unknown'}."})
         content.append({"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
                                                      "data": base64.standard_b64encode(_jpeg(path.read_bytes(), 1024)).decode()}})
     if inspection["voice_text"]:
@@ -561,7 +566,7 @@ def review(inspection):
         response = anthropic.Anthropic(api_key=config.ANTHROPIC_API_KEY).messages.parse(
             model=MODEL,
             max_tokens=6000,
-            system=REVIEW_SYSTEM + (UPLOAD_SYSTEM if uploaded else ""),
+            system=UPLOAD_SYSTEM if uploaded else REVIEW_SYSTEM,
             output_config={"effort": "low"},
             messages=[{"role": "user", "content": content}],
             output_format=WalkReview,
@@ -581,7 +586,7 @@ def review(inspection):
         if not 1 <= finding.frame <= len(picked):
             continue
         photo = picked[finding.frame - 1][0]
-        step = photo["step"] or (finding.step if finding.step in keys else None)
+        step = None if uploaded else (photo["step"] or (finding.step if finding.step in keys else None))
         if step and not photo["step"]:
             execute("update inspection_photos set step = %s, item = %s where id = %s", (step, step, photo["id"]))
         findings.append({"photo_id": photo["id"], "label": step_title(steps, step), "marked": "walkaround",

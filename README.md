@@ -30,7 +30,7 @@ for any truck and any driver, including ones from outside the company.
   mp4/mov/webm up to 200 MB. `walkaround.from_video` saves it on a new walkaround report, takes 20 evenly
   spaced frames with the ffmpeg bundled in `imageio-ffmpeg`, and runs the same Claude PTI review
   in the background (bell note when done). Uploaded videos are judged on whatever part of the truck each frame
-  shows, not against the steps: no "wrong photo" or missing-step retakes, only real defects flag it. The sound is
+  shows; steps are not used at all (no step list sent, no step names, no retakes), only real defects flag it. The sound is
   transcribed on the server with faster-whisper (`small`, CPU, model in `models/`, about 1 min per minute of video)
   and goes to the review as the driver's notes.
 - **Background jobs** (`app/background.py`): PTI video uploads, PTI rechecks, the EFS import, the price list and the
