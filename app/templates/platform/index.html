@@ -82,6 +82,7 @@
     <div class="form-grid">
       {{ field('Name', 'name', '', required=True, attrs='maxlength="120"') }}
       {{ field('Email', 'email', '', type='email', required=True, attrs='maxlength="200"') }}
+      {{ field('Telegram username', 'telegram', '', attrs='maxlength="40" placeholder="@username"') }}
       <label class="field"><span>Platform role</span>
         <select name="platform_role"><option value="staff">Staff</option><option value="owner">Owner</option></select>
       </label>

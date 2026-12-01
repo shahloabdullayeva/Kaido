@@ -1,6 +1,7 @@
 from flask import Blueprint, flash, g, redirect, render_template, request
 
 from .. import forms
+from ..config import config
 from ..audit import audit
 from ..auth import login_required
 from ..db import execute, insert, one, rows, unscoped
@@ -104,6 +105,7 @@ def add_staff():
     email = (forms.text(request.form.get("email"), 200) or "").lower()
     name = forms.required(request.form.get("name"), 120)
     role = forms.pick(request.form.get("platform_role"), ["owner", "staff"], "staff")
+    telegram = forms.telegram_username(request.form.get("telegram"))
     if not email or "@" not in email or not name:
         flash("A name and a valid email are required.", "bad")
         return redirect("/platform")
@@ -115,9 +117,10 @@ def add_staff():
         return redirect("/platform")
     temporary = random_token(9)
     user = insert(
-        "insert into users (email, name, password_hash, platform_role) values (%s, %s, %s, %s) returning *",
-        (email, name, hash_password(temporary), role),
+        "insert into users (email, name, password_hash, platform_role, telegram_username) values (%s, %s, %s, %s, %s) returning *",
+        (email, name, hash_password(temporary), role, telegram),
     )
     audit("platform.staff_added", "user", user["id"], {"platform_role": role})
-    flash(f"{name} added as platform {role}. Temporary password: {temporary}", "ok")
+    hint = f" Ask @{telegram} to open @{config.TELEGRAM_BOT_USERNAME} and press Start." if telegram else ""
+    flash(f"{name} added as platform {role}. Temporary password: {temporary}{hint}", "ok")
     return redirect("/platform")

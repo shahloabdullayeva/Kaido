@@ -279,6 +279,23 @@ def cmd_followup(args):
     return 0
 
 
+def link_by_username(chat, send):
+    username = (chat.get("username") or "").lower()
+    if chat.get("type") != "private" or not username:
+        return False
+    users = rows("select id, name, telegram_chat_id from users where lower(telegram_username) = %s", (username,))
+    if len(users) != 1:
+        return False
+    user = users[0]
+    if user["telegram_chat_id"] == chat["id"]:
+        return False
+    if user["telegram_chat_id"]:
+        return False
+    execute("update users set telegram_chat_id = %s, updated_at = now() where id = %s", (chat["id"], user["id"]))
+    send(chat["id"], f"Connected. Kaido sign-in codes for {user['name']} will arrive here.")
+    return True
+
+
 def handle_group_update(update, send):
     from app import pti_driver
     from app import bot_groups
@@ -588,6 +605,8 @@ def cmd_telegram(args):
                 )
                 user = one("select name from users where id = %s", (link["user_id"],))
                 send(chat_id, f"Linked. Sign-in codes for {user['name']} will arrive here.")
+            elif link_by_username(chat, send):
+                continue
             elif parts[0] == "/start":
                 send(chat_id, "Send /link followed by the code from your Kaido account page.")
 

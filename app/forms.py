@@ -1,3 +1,4 @@
+import re
 from datetime import datetime
 
 
@@ -63,3 +64,10 @@ def pick(value, allowed, fallback=None):
 
 def checkbox(value):
     return str(value).lower() in ("1", "on", "true", "yes")
+
+
+def telegram_username(value):
+    name = (value or "").strip().lstrip("@").lower()
+    if "t.me/" in name:
+        name = name.rsplit("/", 1)[-1]
+    return name if re.fullmatch(r"[a-z0-9_]{5,32}", name) else None

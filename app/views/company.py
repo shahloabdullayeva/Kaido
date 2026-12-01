@@ -1,6 +1,7 @@
 from flask import Blueprint, flash, g, redirect, render_template, request
 
 from .. import forms, pti_driver
+from ..config import config
 from ..audit import audit
 from ..auth import login_required
 from ..db import execute, insert, one, rows
@@ -204,6 +205,7 @@ def add_member():
     email = (forms.text(request.form.get("email"), 200) or "").lower()
     name = forms.required(request.form.get("name"), 120)
     role = forms.pick(request.form.get("role"), ROLES, "viewer")
+    telegram = forms.telegram_username(request.form.get("telegram"))
     if not email or "@" not in email or not name:
         flash("A name and a valid email are required.", "bad")
         return redirect("/company")
@@ -224,10 +226,14 @@ def add_member():
         (user["id"], g.company["id"], role),
     )
     audit("member.added", "user", user["id"], {"role": role, "email": email})
+    hint = ""
+    if telegram and not user.get("telegram_chat_id"):
+        execute("update users set telegram_username = %s, updated_at = now() where id = %s", (telegram, user["id"]))
+        hint = f" Ask @{telegram} to open @{config.TELEGRAM_BOT_USERNAME} and press Start."
     if temporary:
-        flash(f"{name} added. Temporary password: {temporary} — give it to them in person and have them change it.", "ok")
+        flash(f"{name} added. Temporary password: {temporary} — give it to them in person and have them change it.{hint}", "ok")
     else:
-        flash(f"{name} added to this company as {ROLE_LABELS[role]}.", "ok")
+        flash(f"{name} added to this company as {ROLE_LABELS[role]}.{hint}", "ok")
     return redirect("/company")
 
 

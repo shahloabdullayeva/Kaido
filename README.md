@@ -126,6 +126,11 @@ In production a user with no linked Telegram cannot sign in.
 To link Telegram: Account → Get link code, then send `/link <code>` to the bot with
 `./venv/bin/python manage.py telegram-bot` running.
 
+Or put their Telegram username in the Add person / Add staff form. When that person presses
+Start on the bot (or writes to it), the bot matches the username (`manage.link_by_username`),
+links the chat and replies "Connected". It only links when exactly one user has that username
+and that user has no Telegram yet; it never moves an existing link.
+
 Every sign-in message carries a block link. Following it cancels the attempt, locks
 the account, and signs out every session.
 
