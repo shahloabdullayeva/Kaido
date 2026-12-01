@@ -14,6 +14,15 @@
   const seen = new Set();
   let first = true;
   let dirty = false;
+  let hideTimer = null;
+  let hovering = false;
+  let auto = false;
+
+  function hideSoon() {
+    clearTimeout(hideTimer);
+    auto = true;
+    hideTimer = setTimeout(function () { if (!hovering) setOpen(false); }, 5000);
+  }
 
   document.addEventListener('input', function (event) {
     if (event.target.closest && event.target.closest('form')) dirty = true;
@@ -157,14 +166,12 @@
         refreshState();
         if (fresh) {
           arrive();
-          setTimeout(function () { setOpen(true); }, first ? 900 : 300);
+          setTimeout(function () { setOpen(true); hideSoon(); }, first ? 900 : 300);
         }
         first = false;
       })
       .catch(function () {});
   }
-
-  function unread() { return list.children.length > 0; }
 
   more.addEventListener('click', function () {
     expanded = true;
@@ -179,13 +186,15 @@
       .then(function () { list.textContent = ''; refreshState(); check(); });
   });
 
-  button.addEventListener('click', function () { if (panel.hidden || !unread()) setOpen(panel.hidden); });
+  button.addEventListener('click', function () { clearTimeout(hideTimer); auto = false; setOpen(panel.hidden); });
+  panel.addEventListener('mouseenter', function () { hovering = true; clearTimeout(hideTimer); });
+  panel.addEventListener('mouseleave', function () { hovering = false; if (auto && !panel.hidden) hideSoon(); });
   window.addEventListener('resize', function () { if (!panel.hidden) place(); });
   document.addEventListener('click', function (event) {
-    if (!notif.contains(event.target) && !unread()) setOpen(false);
+    if (!notif.contains(event.target)) setOpen(false);
   });
   document.addEventListener('keydown', function (event) {
-    if (event.key === 'Escape' && !unread()) setOpen(false);
+    if (event.key === 'Escape') setOpen(false);
   });
   document.addEventListener('visibilitychange', function () {
     if (!document.hidden) check();
