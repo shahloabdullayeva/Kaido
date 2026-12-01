@@ -544,6 +544,8 @@ def run(force=False):
         if not force and not running(truck):
             continue
         deliver = bool(truck["telegram_chat_id"]) and (force or truck["fuel_assistant_enabled"])
+        if deliver and tg.config.TEST_GROUPS and int(truck["telegram_chat_id"]) not in tg.config.TEST_GROUPS:
+            deliver = False
         if should_offer(truck, prefs):
             offer_id, ok = offer_for(truck, "low", deliver)
             sent.append((truck["unit_number"], offer_id, ok))
