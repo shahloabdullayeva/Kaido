@@ -100,13 +100,31 @@ def get_updates(offset=None):
     return data.get("result", [])
 
 
-def call(method, payload=None, files=None):
+INTRO = "Hello, I'm Kaido. I'll suggest truck stops on your route to help you save on fuel."
+
+
+def introduce(chat_id):
+    if not chat_id or int(chat_id) > 0:
+        return
+    from .db import execute, one
+    if not one("select 1 from bot_groups where chat_id = %s and introduced_at is null", (int(chat_id),)):
+        return
+    execute("update bot_groups set introduced_at = now() where chat_id = %s", (int(chat_id),))
+    try:
+        requests.post(f"{API}/bot{config.TELEGRAM_BOT_TOKEN}/sendMessage",
+                      json={"chat_id": chat_id, "text": INTRO}, timeout=10)
+    except requests.RequestException as err:
+        log.warning("intro to %s failed: %s", chat_id, redact(str(err)))
+
+
     if not enabled():
         print(f"[telegram:disabled] {method}")
         return {"ok": False, "reason": "no_token"}
     if method.startswith("send") and held((payload or {}).get("chat_id")):
         log.info("held %s to %s (test groups only)", method, (payload or {}).get("chat_id"))
         return {"ok": False, "reason": "held"}
+    if method.startswith("send") and FUEL.get():
+        introduce((payload or {}).get("chat_id"))
     try:
         url = f"{API}/bot{config.TELEGRAM_BOT_TOKEN}/{method}"
         if files:

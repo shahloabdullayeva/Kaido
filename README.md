@@ -1074,7 +1074,9 @@ The manual PDF is served from `uploads/learn/Fleet_From_Scratch.pdf` at `/learn/
 ## Telegram groups (Dec 2026)
 - `TEST_GROUPS` (comma-separated chat ids) in `.env` limits every group message to those groups plus linked alerts groups. Empty means all groups.
 - `bot_groups.muted` blocks every message to that group, fuel included. Groups with "O/O" in the title are muted on first sight.
-- `MUTE_NEW_GROUPS=1` mutes every group the bot sees for the first time, so nothing at all is sent there (fuel included) until `bot_groups.muted` is set false for it. Groups already known are not touched.
+- The first fuel message Kaido sends to a group is preceded by a one-line introduction (`telegram.INTRO`); `bot_groups.introduced_at` records it.
+- New groups whose title has "C/D" (company driver) start as fuel only and unmuted, so fuel cards reach them; O/O groups start muted.
+- `MUTE_NEW_GROUPS=1` mutes every other group the bot sees for the first time, so nothing at all is sent there (fuel included) until `bot_groups.muted` is set false for it. Groups already known are not touched.
 - `FUEL_AUTOSEND=1` lets low-fuel cards, Skip/Going here and Fueled notes reach every linked truck group while TEST_GROUPS holds the rest.
 - Stops a driver skipped are not offered to that truck again until its next detected refuel. `trucks.fuel_hold_percent` pauses suggestions for one truck until its tank rises 15 points above that value.
 - The bot records every group it sees in `bot_groups` and links a group by its title when a Kaido admin adds it: unit number or driver name links a truck, a company name links that company's alerts group. Unlinked groups can be linked on Fuel -> Fuel assistant.

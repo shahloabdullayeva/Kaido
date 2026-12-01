@@ -30,6 +30,10 @@ def owner_title(title):
     return bool(re.search(r"\bO\s*/\s*O\b", title or "", re.I))
 
 
+def driver_title(title):
+    return bool(re.search(r"\bC\s*/\s*D\b", title or "", re.I)) and not owner_title(title)
+
+
 def seen(chat, status=None, added_by=None):
     if not chat.get("id") or chat.get("type") not in ("group", "supergroup"):
         return
@@ -41,7 +45,8 @@ def seen(chat, status=None, added_by=None):
              status = coalesce(%s, bot_groups.status), added_by = coalesce(excluded.added_by, bot_groups.added_by),
              muted = bot_groups.muted or %s, seen_at = now()""",
         (chat["id"], chat.get("title"), chat.get("type"), bool(chat.get("is_forum")), status, added_by,
-         fuel_only_title(chat.get("title")), owner_title(chat.get("title")) or config.MUTE_NEW_GROUPS, status,
+         fuel_only_title(chat.get("title")) or driver_title(chat.get("title")),
+         owner_title(chat.get("title")) or (config.MUTE_NEW_GROUPS and not driver_title(chat.get("title"))), status,
          owner_title(chat.get("title"))),
     )
 
