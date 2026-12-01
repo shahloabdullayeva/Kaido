@@ -25,18 +25,22 @@ def fuel_only_title(title):
     return fuel_only_truck(title) is not None
 
 
+def owner_title(title):
+    return bool(re.search(r"\bO\s*/\s*O\b", title or "", re.I))
+
+
 def seen(chat, status=None, added_by=None):
     if not chat.get("id") or chat.get("type") not in ("group", "supergroup"):
         return
     execute(
-        """insert into bot_groups (chat_id, title, kind, is_forum, status, added_by, fuel_only)
-           values (%s, %s, %s, %s, coalesce(%s, 'member'), %s, %s)
+        """insert into bot_groups (chat_id, title, kind, is_forum, status, added_by, fuel_only, muted)
+           values (%s, %s, %s, %s, coalesce(%s, 'member'), %s, %s, %s)
            on conflict (chat_id) do update set title = coalesce(excluded.title, bot_groups.title),
              kind = excluded.kind, is_forum = excluded.is_forum,
              status = coalesce(%s, bot_groups.status), added_by = coalesce(excluded.added_by, bot_groups.added_by),
-             seen_at = now()""",
+             muted = bot_groups.muted or excluded.muted, seen_at = now()""",
         (chat["id"], chat.get("title"), chat.get("type"), bool(chat.get("is_forum")), status, added_by,
-         fuel_only_title(chat.get("title")), status),
+         fuel_only_title(chat.get("title")), owner_title(chat.get("title")), status),
     )
 
 
