@@ -154,7 +154,7 @@ def connect(company_id, user, password, company_key=None, user_id=None):
     insert(
         """insert into integrations (company_id, provider, credential, status, created_by, updated_at)
            values (%s, 'horizoneld', %s, 'connected', %s, now())
-           on conflict (company_id, provider) do update
+           on conflict (company_id, provider, account) do update
              set credential = excluded.credential, status = 'connected', last_error = null, updated_at = now()
            returning id""",
         (company_id, blob, user_id),

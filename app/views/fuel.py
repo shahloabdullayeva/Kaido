@@ -664,12 +664,15 @@ def settings():
     )
     company = one("select * from companies where id = %s", (g.company["id"],))
     from .. import bot_groups
-    groups = bot_groups.unlinked() if g.user.get("platform_role") else []
+    groups = bot_groups.every_group() if g.user.get("platform_role") else []
+    from ..config import config as app_config
+    held_all = bool(app_config.TEST_GROUPS)
+    test_groups = set(app_config.TEST_GROUPS or [])
     units = rows("""select id, unit_number from trucks where company_id = %s and status not in ('sold', 'archived')
                     and telegram_chat_id is null order by lower(unit_number)""", (g.company["id"],))
     return render_template("fuel/settings.html", title="Fuel assistant", active="/fuel", company=company, prefs=prefs,
                            weekdays=list(enumerate(WEEKDAY_NAMES, start=1)), trucks=connected_trucks(), needs=fuel.NEEDS,
-                           groups=groups, units=units)
+                           groups=groups, units=units, held_all=held_all, test_groups=test_groups)
 
 
 @bp.post("/fuel/groups/link")
@@ -699,6 +702,19 @@ def link_group():
         bot_groups.connect_truck(chat, truck)
         flash(f"{group['title']} linked to Unit {fuel.unit_label(truck['unit_number'])}.", "ok")
     audit("telegram_group_linked", "bot_groups", chat_id, {"target": target})
+    return redirect("/fuel/settings")
+
+
+@bp.post("/fuel/groups/fuel-only")
+@login_required
+@role_required("admin")
+def group_fuel_only():
+    if not g.user.get("platform_role"):
+        return redirect("/fuel/settings")
+    chat_id = forms.integer(request.form.get("chat_id"))
+    on = request.form.get("on") == "1"
+    execute("update bot_groups set fuel_only = %s where chat_id = %s", (on, chat_id))
+    audit("telegram_group_fuel_only", "bot_groups", chat_id, {"on": on})
     return redirect("/fuel/settings")
 
 

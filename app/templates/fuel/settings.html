@@ -59,12 +59,23 @@
 </section>
 {% if groups %}
 <section class="panel">
-  <div class="panel-head"><h2>Telegram groups not linked</h2><span class="subtle">{{ groups|length }}</span></div>
+  <div class="panel-head"><h2>Telegram groups</h2><span class="subtle">{{ groups|length }}</span></div>
   <div class="table-wrap"><table>
-    <thead><tr><th>Group</th><th>Seen</th><th>Link to</th></tr></thead>
+    <thead><tr><th>Group</th><th>Linked to</th><th>Sends</th><th>Seen</th><th>Link to</th></tr></thead>
     <tbody>
       {% for group in groups %}
-      <tr><td>{{ group.title or group.chat_id }}</td><td>{{ group.seen_at|ago }}</td>
+      <tr><td>{{ group.title or group.chat_id }}</td>
+        <td>{% if group.truck_id %}<a href="/trucks/{{ group.truck_id }}">Unit {{ group.unit_number }}</a><div class="subtle">{{ group.truck_company }}</div>
+            {% elif group.alerts_for %}Alerts group<div class="subtle">{{ group.alerts_for }}</div>
+            {% else %}<span class="badge warn">Not linked</span>{% endif %}</td>
+        <td>{% if group.fuel_only %}<span class="badge ok">Fuel only</span>
+            {% elif group.alerts_for or not held_all or group.chat_id in test_groups %}<span class="badge ok">All</span>
+            {% else %}<span class="badge muted">On hold</span>{% endif %}
+          {% if group.truck_id %}<form method="post" action="/fuel/groups/fuel-only" class="inline-form">
+            <input type="hidden" name="csrf" value="{{ session.csrf }}"><input type="hidden" name="chat_id" value="{{ group.chat_id }}">
+            <input type="hidden" name="on" value="{{ '0' if group.fuel_only else '1' }}">
+            <button class="btn small ghost" type="submit">{{ 'All messages' if group.fuel_only else 'Fuel only' }}</button></form>{% endif %}</td>
+        <td>{{ group.seen_at|ago }}</td>
         <td><form method="post" action="/fuel/groups/link" class="inline-form">
           <input type="hidden" name="csrf" value="{{ session.csrf }}"><input type="hidden" name="chat_id" value="{{ group.chat_id }}">
           <select name="target"><option value="">Unit</option><option value="alerts">Alerts group</option>

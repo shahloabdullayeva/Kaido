@@ -1932,3 +1932,11 @@ alter table fuel_offers add column if not exists pin_message_id bigint;
 alter table bot_groups add column if not exists fuel_only boolean not null default false;
 alter table trucks drop constraint if exists trucks_status_check;
 alter table trucks add constraint trucks_status_check check (status in ('active','shop','out_of_service','sold','archived'));
+alter table integrations add column if not exists account text not null default '';
+alter table integrations drop constraint if exists integrations_company_id_provider_key;
+do $$ begin
+  if not exists (select 1 from pg_constraint where conname = 'integrations_company_provider_account_key') then
+    alter table integrations add constraint integrations_company_provider_account_key unique (company_id, provider, account);
+  end if;
+end $$;
+alter table vehicle_links add column if not exists ignored boolean not null default false;

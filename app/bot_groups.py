@@ -139,6 +139,8 @@ def samsara_line(truck_id):
 
 
 def connect_truck(chat, truck, announce=True):
+    execute("update trucks set telegram_chat_id = null, telegram_chat_title = null where telegram_chat_id = %s and id <> %s",
+            (chat["id"], truck["id"]))
     execute("""update trucks set telegram_chat_id = %s, telegram_chat_title = %s, telegram_link_code = null, updated_at = now()
                where id = %s""", (chat["id"], chat.get("title"), truck["id"]))
     if announce:
@@ -169,7 +171,7 @@ def auto_link(chat, sender):
     from .alert_group import kaido_user
     user = kaido_user(sender or {})
     if not user:
-        return None
+        return quiet_link(chat)
     companies = admin_companies(user["id"])
     if not companies:
         return None
@@ -188,6 +190,33 @@ def auto_link(chat, sender):
     if named and not trucks:
         return connect_alerts(chat, named, user["id"])
     return None
+
+
+def quiet_link(chat):
+    companies = rows("select id from companies where status = 'active'")
+    pinned = fuel_only_truck(chat.get("title"))
+    if pinned:
+        truck = one("select * from trucks where id = %s and telegram_chat_id is null", (pinned,))
+        return connect_truck(chat, truck, announce=False) if truck else None
+    trucks = truck_matches(chat.get("title"), [c["id"] for c in companies])
+    if len(trucks) == 1 and not trucks[0]["telegram_chat_id"]:
+        return connect_truck(chat, trucks[0], announce=False)
+    return None
+
+
+def every_group():
+    return rows(
+        """select b.*, t.id as truck_id, t.unit_number, tc.name as truck_company,
+                  (select string_agg(c.name, ', ' order by c.name) from alert_groups a join companies c on c.id = a.company_id
+                    where a.chat_id = b.chat_id) as alerts_for
+           from bot_groups b
+           left join trucks t on t.telegram_chat_id = b.chat_id
+           left join companies tc on tc.id = t.company_id
+           where b.status = any(%s)
+           order by (t.id is null and not exists (select 1 from alert_groups a where a.chat_id = b.chat_id)) desc,
+                    lower(coalesce(b.title, ''))""",
+        (list(LIVE),),
+    )
 
 
 def unlinked():

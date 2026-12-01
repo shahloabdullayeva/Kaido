@@ -526,12 +526,22 @@ def match_transactions():
     return matched
 
 
+def running(truck):
+    session = one("select state from engine_sessions where truck_id = %s and ended_at is null order by started_at desc limit 1",
+                  (truck["id"],))
+    if session:
+        return session["state"] in ("On", "Idle")
+    return float(truck.get("speed_mph") or 0) > 5
+
+
 def run(force=False):
     from . import trips
     sent = []
     for truck in ready_trucks(force):
         prefs = prefs_for(truck)
         if trips.covers(truck):
+            continue
+        if not force and not running(truck):
             continue
         deliver = bool(truck["telegram_chat_id"]) and (force or truck["fuel_assistant_enabled"])
         if should_offer(truck, prefs):

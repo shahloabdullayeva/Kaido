@@ -162,3 +162,89 @@ def parse_fault_codes(payload):
                 "raw": code,
             })
     return faults
+
+
+class MultiSamsara:
+    def __init__(self, clients):
+        self.clients = clients
+        self.listed = None
+        self.owner = {}
+
+    def vehicles(self):
+        if self.listed is None:
+            seen = set()
+            names = set()
+            listed = []
+            for index, client in enumerate(self.clients):
+                for vehicle in self.attempt(index, client.vehicles) or []:
+                    vin = (vehicle.get("vin") or "").strip().upper()
+                    name = " ".join((vehicle.get("name") or "").lower().split())
+                    if index and ((vin and vin in seen) or (not vin and name in names)):
+                        continue
+                    if vin:
+                        seen.add(vin)
+                    if not index and name:
+                        names.add(name)
+                    self.owner[str(vehicle.get("id"))] = client
+                    listed.append(vehicle)
+            self.listed = listed
+        return self.listed
+
+    def attempt(self, index, method, *args, **kwargs):
+        try:
+            return method(*args, **kwargs)
+        except SamsaraError:
+            if index == 0:
+                raise
+            return None
+
+    def whoami(self):
+        return self.clients[0].whoami()
+
+    def gather(self, name, *args, **kwargs):
+        merged = []
+        for index, client in enumerate(self.clients):
+            merged.extend(self.attempt(index, getattr(client, name), *args, **kwargs) or [])
+        return merged
+
+    def vehicle_stats(self, types, chunk=4):
+        return self.gather("vehicle_stats", types, chunk)
+
+    def defects(self, start_time):
+        return self.gather("defects", start_time)
+
+    def dvirs(self, start_time):
+        return self.gather("dvirs", start_time)
+
+    def paginate(self, path, params=None, limit_pages=40):
+        params = dict(params or {})
+        key = next((k for k in ("assetIds", "vehicleIds") if params.get(k)), None)
+        if not key:
+            return self.gather("paginate", path, params, limit_pages)
+        self.vehicles()
+        ids = params[key] if isinstance(params[key], list) else str(params[key]).split(",")
+        merged = []
+        for index, client in enumerate(self.clients):
+            mine = [i for i in ids if self.owner.get(str(i)) is client]
+            if mine:
+                part = dict(params, **{key: ",".join(mine)})
+                merged.extend(self.attempt(index, client.paginate, path, part, limit_pages) or [])
+        return merged
+
+    def get(self, path, params=None):
+        merged = None
+        for index, client in enumerate(self.clients):
+            payload = self.attempt(index, client.get, path, params)
+            if payload is None:
+                continue
+            if merged is None:
+                merged = payload
+                continue
+            data, extra = merged.get("data"), payload.get("data")
+            if isinstance(data, list) and isinstance(extra, list):
+                data.extend(extra)
+            elif isinstance(data, dict) and isinstance(extra, dict):
+                for name, value in extra.items():
+                    if isinstance(data.get(name), list) and isinstance(value, list):
+                        data[name].extend(value)
+        return merged

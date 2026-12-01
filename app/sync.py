@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 from . import pti
 from .db import execute, insert, one, rows
 from .logs import get
-from .samsara import SamsaraClient, SamsaraError, meters_to_miles, parse_fault_codes
+from .samsara import MultiSamsara, SamsaraClient, SamsaraError, meters_to_miles, parse_fault_codes
 from .security import decrypt, encrypt
 
 STAT_TYPES = ["obdOdometerMeters", "gpsOdometerMeters", "faultCodes", "engineStates", "gps", "fuelPercents",
@@ -151,14 +151,20 @@ def unit_from_name(name):
 
 
 def get_integration(company_id):
-    return one("select * from integrations where company_id = %s and provider = 'samsara'", (company_id,))
+    return one("select * from integrations where company_id = %s and provider = 'samsara' order by account = '' desc, id limit 1",
+               (company_id,))
 
 
 def client_for(company_id):
     integration = get_integration(company_id)
     if not integration or not integration["credential"]:
         raise SamsaraError("Samsara is not connected for this company.")
-    return SamsaraClient(decrypt(integration["credential"])), integration
+    tokens = [decrypt(r["credential"]) for r in rows(
+        """select credential from integrations where company_id = %s and provider = 'samsara' and credential is not null
+           order by account = '' desc, id""", (company_id,))]
+    if len(tokens) == 1:
+        return SamsaraClient(tokens[0]), integration
+    return MultiSamsara([SamsaraClient(token) for token in tokens]), integration
 
 
 def connect(company_id, token, user_id):
@@ -171,7 +177,7 @@ def connect(company_id, token, user_id):
     insert(
         """insert into integrations (company_id, provider, credential, status, created_by, updated_at)
            values (%s, 'samsara', %s, 'connected', %s, now())
-           on conflict (company_id, provider) do update
+           on conflict (company_id, provider, account) do update
              set credential = excluded.credential, status = 'connected', last_error = null, updated_at = now()
            returning id""",
         (company_id, encrypt(token), user_id),
@@ -202,6 +208,8 @@ def link_vehicles(company_id, client):
             (company_id, external_id),
         )
         truck_id = existing["truck_id"] if existing else None
+        if existing and existing.get("ignored"):
+            continue
         if truck_id is None:
             match = None
             if vin:

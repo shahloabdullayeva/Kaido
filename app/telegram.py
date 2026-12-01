@@ -30,8 +30,8 @@ def fuel_only(chat_id):
 def held(chat_id):
     if not chat_id or int(chat_id) > 0:
         return False
-    if fuel_only(chat_id):
-        return not FUEL.get()
+    if fuel_only(chat_id) and not FUEL.get():
+        return True
     if not config.TEST_GROUPS or int(chat_id) in config.TEST_GROUPS:
         return False
     from .db import one
