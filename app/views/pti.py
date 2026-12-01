@@ -3,7 +3,7 @@ from urllib.parse import urlencode
 
 from flask import Blueprint, flash, g, jsonify, redirect, render_template, request, send_file
 
-from .. import forms, pti, pti_ai, pti_driver, telegram, walkaround
+from .. import background, forms, pti, pti_ai, pti_driver, telegram, walkaround
 from ..audit import audit, client_ip
 from ..auth import login_required, throttle
 from ..db import one, rows
@@ -193,9 +193,17 @@ def ai_check(inspection_id):
         return redirect(f"/pti/report/{inspection_id}")
     execute("update inspections set ai_checked_at = null, ai_status = null where id = %s", (inspection_id,))
     fresh = one("select * from inspections where id = %s", (inspection_id,))
-    result = walkaround.review(fresh) if fresh["mode"] != "form" else pti_ai.review(inspection_id)
     audit("pti.ai_recheck", "inspection", inspection_id)
-    flash("AI check done." if result else "The AI check could not run on these photos.", "ok" if result else "bad")
+
+    def work():
+        return walkaround.review(fresh) if fresh["mode"] != "form" else pti_ai.review(inspection_id)
+
+    def finished(result):
+        return (f"PTI #{inspection_id} rechecked." if result else f"PTI #{inspection_id}: the AI check could not run."), \
+            f"/pti/report/{inspection_id}"
+
+    background.run(f"PTI #{inspection_id} recheck", work, finished)
+    flash("Kaido is rechecking this PTI; the bell will tell you when it is done.", "ok")
     return redirect(f"/pti/report/{inspection_id}")
 
 
@@ -256,19 +264,25 @@ def upload_video():
     driver_id = forms.integer(request.form.get("driver_id"))
     if driver_id:
         driver = one("select id, name from drivers where id = %s and company_id = %s", (driver_id, g.company["id"]))
-    inspection_id, problem = walkaround.from_video(
-        truck, request.form.get("kind"), driver["id"] if driver else None, driver["name"] if driver else None,
-        request.files.get("video"), client_ip())
-    if problem:
-        flash(problem, "bad")
+    path = walkaround.keep_upload(request.files.get("video"))
+    if not path:
+        flash("Choose the video.", "bad")
         return redirect("/pti/upload")
-    audit("pti.video_uploaded", "inspection", inspection_id)
-    item = one("select * from inspections where id = %s", (inspection_id,))
-    result = None
-    if not pti_ai.over_budget():
-        result = walkaround.review(item)
-    flash("Uploaded and checked." if result else "Uploaded. The AI check will run in a few minutes.", "ok")
-    return redirect(f"/pti/report/{inspection_id}")
+    filename = request.files["video"].filename
+    unit = truck["unit_number"]
+    args = (truck, request.form.get("kind"), driver["id"] if driver else None, driver["name"] if driver else None,
+            path, filename, client_ip())
+    audit("pti.video_uploaded", "truck", truck["id"], {"file": filename})
+
+    def finished(outcome):
+        inspection_id, result = outcome
+        state = (result or {}).get("needs_attention")
+        verdict = "needs attention" if state else ("checked, clear" if result else "saved, AI check pending")
+        return f"PTI video for Unit {unit}: {verdict}.", f"/pti/report/{inspection_id}"
+
+    background.run(f"PTI video for Unit {unit}", lambda: walkaround.from_saved(*args), finished)
+    flash(f"Uploaded. Kaido is checking Unit {unit}'s video; the bell will tell you when it is done.", "ok")
+    return redirect("/pti")
 
 
 @bp.get("/pti/links")
@@ -515,7 +529,7 @@ def walk_finish(token):
 @login_required
 @role_required("admin")
 def walk_steps():
-    return render_template("pti/steps.html", title="Walkaround steps", active="/pti",
+    return render_template("pti/steps.html", title="PTI steps", active="/pti",
                            steps=walkaround.steps_for(g.company["id"]), langs=walkaround.LANGS,
                            arrows=walkaround.ARROWS, estimate=walkaround.estimate(), model=walkaround.MODEL)
 
@@ -544,7 +558,7 @@ def walk_steps_save():
         return redirect("/pti/steps")
     execute("update companies set walkaround_steps = %s::jsonb where id = %s", (json.dumps(steps), g.company["id"]))
     audit("pti.steps", "company", g.company["id"], {"steps": len(steps)})
-    flash("Walkaround steps saved.", "ok")
+    flash("PTI steps saved.", "ok")
     return redirect("/pti/steps")
 
 

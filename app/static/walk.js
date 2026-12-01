@@ -1,7 +1,7 @@
 (() => {
   const root = document.querySelector('[data-walk]');
   const T = {
-    en: { pti: 'Pre-trip inspection', start: 'Start walkaround', upload: 'Upload from gallery', pre: 'Pre-trip', post: 'Post-trip', who: 'Driver',
+    en: { pti: 'Pre-trip inspection', start: 'Start inspection', upload: 'Upload from gallery', pre: 'Pre-trip', post: 'Post-trip', who: 'Driver',
       someone: 'Someone else', name: 'Your name', step: 'Step', of: 'of', looking: 'Looking…', got: 'Got it',
       skip: 'Skip', wrong: 'Anything wrong?', wrongHint: 'Something the camera can\'t see, like an air leak?',
       hold: 'Hold to record a voice note', recording: 'Recording… let go to stop', allGood: 'No, all good',

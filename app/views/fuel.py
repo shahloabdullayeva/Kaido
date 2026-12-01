@@ -8,7 +8,7 @@ import sys
 
 from flask import Blueprint, Response, flash, g, redirect, render_template, request
 
-from .. import brand_prices, efs_network, forms, fuel, fuel_bot, fuel_guard, fuel_import, eia
+from .. import background, brand_prices, efs_network, forms, fuel, fuel_bot, fuel_guard, fuel_import, eia
 from ..config import ROOT
 from ..audit import audit
 from ..auth import login_required
@@ -149,21 +149,17 @@ def import_file():
     if not upload or not upload.filename:
         flash("Choose the file you downloaded from eManager.", "bad")
         return redirect("/fuel/import")
-    try:
-        report = fuel_import.run(g.company["id"], g.session["user_id"], upload.filename, upload.read())
-    except Exception as err:
-        get("fuel").warning("EFS import of %s failed", upload.filename, exc_info=True)
-        flash(f"Could not import that file. {str(err)[:400]}", "bad")
-        return redirect("/fuel/import")
-    audit("fuel.imported", "fuel_import", None, {"file": upload.filename, "added": report["added"],
-                                                  "duplicate": report["duplicate"], "unmatched": len(report["unmatched"])})
-    history = rows(
-        """select i.*, u.name as author from fuel_imports i left join users u on u.id = i.created_by
-           where i.company_id = %s order by i.created_at desc limit 10""",
-        (g.company["id"],),
-    )
-    return render_template("fuel/import.html", title="Import fuel", active="/fuel", history=history,
-                           report=report, filename=upload.filename)
+    company_id, user_id, filename, data = g.company["id"], g.session["user_id"], upload.filename, upload.read()
+
+    def finished(report):
+        audit("fuel.imported", "fuel_import", None, {"file": filename, "added": report["added"],
+                                                      "duplicate": report["duplicate"], "unmatched": len(report["unmatched"])})
+        unmatched = f", {len(report['unmatched'])} not matched to a truck" if report["unmatched"] else ""
+        return f"EFS import {filename}: {report['added']} added, {report['duplicate']} already in{unmatched}.", "/fuel/import"
+
+    background.run(f"EFS import {filename}", lambda: fuel_import.run(company_id, user_id, filename, data), finished)
+    flash(f"Importing {filename}. The bell will tell you when it is done.", "ok")
+    return redirect("/fuel/import")
 
 
 RANGES = [7, 30, 90, 3650]
@@ -531,17 +527,17 @@ def import_efs_network():
     if not upload or not upload.filename:
         flash("Choose the EFS station list file.", "bad")
         return redirect("/fuel/prices")
-    try:
-        report = efs_network.import_file(g.company["id"], upload.filename, upload.read())
-    except Exception as err:
-        get("fuel").warning("EFS network import of %s failed", upload.filename, exc_info=True)
-        flash(f"Could not import that file. {str(err)[:400]}", "bad")
-        return redirect("/fuel/prices")
-    audit("fuel.efs_network_imported", "efs_network", None, {"file": upload.filename, **report})
-    if report["located"] < report["rows"]:
-        subprocess.Popen([sys.executable, str(ROOT / "manage.py"), "efs-network-match", "--company-id", str(g.company["id"])],
-                         cwd=str(ROOT), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-    flash(f"{report['rows']} EFS locations saved, {report['located']} matched to stations so far.", "ok")
+    company_id, filename, data = g.company["id"], upload.filename, upload.read()
+
+    def finished(report):
+        audit("fuel.efs_network_imported", "efs_network", None, {"file": filename, **report})
+        if report["located"] < report["rows"]:
+            subprocess.Popen([sys.executable, str(ROOT / "manage.py"), "efs-network-match", "--company-id", str(company_id)],
+                             cwd=str(ROOT), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        return f"Station list {filename}: {report['rows']} EFS locations saved, {report['located']} matched so far.", "/fuel/prices"
+
+    background.run(f"Station list {filename}", lambda: efs_network.import_file(company_id, filename, data), finished)
+    flash(f"Importing {filename}. The bell will tell you when it is done.", "ok")
     return redirect("/fuel/prices")
 
 
@@ -655,14 +651,14 @@ def import_prices():
     if not upload or not upload.filename:
         flash("Choose the price list file.", "bad")
         return redirect("/fuel/prices")
-    try:
-        report = fuel.import_price_file(g.company["id"], upload.filename, upload.read())
-    except Exception as err:
-        get("fuel").warning("price list import of %s failed", upload.filename, exc_info=True)
-        flash(f"Could not import that file. {str(err)[:400]}", "bad")
-        return redirect("/fuel/prices")
-    audit("fuel.prices_imported", "fuel_price", None, {"file": upload.filename, **report})
-    flash(f"{report['added']} prices saved, {report['skipped']} rows skipped.", "ok")
+    company_id, filename, data = g.company["id"], upload.filename, upload.read()
+
+    def finished(report):
+        audit("fuel.prices_imported", "fuel_price", None, {"file": filename, **report})
+        return f"Price list {filename}: {report['added']} prices saved, {report['skipped']} rows skipped.", "/fuel/prices"
+
+    background.run(f"Price list {filename}", lambda: fuel.import_price_file(company_id, filename, data), finished)
+    flash(f"Importing {filename}. The bell will tell you when it is done.", "ok")
     return redirect("/fuel/prices")
 
 

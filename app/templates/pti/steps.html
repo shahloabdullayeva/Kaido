@@ -1,13 +1,13 @@
 {% extends "layout.html" %}
 {% block body %}
 <div class="page-head">
-  <div><h1>Walkaround steps</h1><p>{{ steps|length }} steps · about ${{ '%.2f'|format(estimate.typical) }} of AI per walkaround with {{ model }}</p></div>
+  <div><h1>PTI steps</h1><p>{{ steps|length }} steps · about ${{ '%.2f'|format(estimate.typical) }} of AI per PTI with {{ model }}</p></div>
   <a class="btn ghost" href="/pti">PTI</a>
 </div>
 <section class="panel">
   <div class="detail-list">
     <div><span>Live check per frame</span><strong>about ${{ '%.4f'|format(estimate.per_check) }} (a frame every couple of seconds until the step is confirmed, at most 4 per step)</strong></div>
-    <div><span>Final review</span><strong>about ${{ '%.3f'|format(estimate.review) }} per walkaround</strong></div>
+    <div><span>Final review</span><strong>about ${{ '%.3f'|format(estimate.review) }} per PTI</strong></div>
   </div>
 </section>
 <form method="post" action="/pti/steps" class="panel">

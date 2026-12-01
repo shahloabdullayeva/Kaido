@@ -28,8 +28,13 @@ for any truck and any driver, including ones from outside the company.
   a Telegram alert on any defect, sign-off by an admin.
 - **PTI from an uploaded video** (PTI -> Upload video, admins): pick the unit, type and driver, upload an
   mp4/mov/webm up to 200 MB. `walkaround.from_video` saves it on a new walkaround report, takes 20 evenly
-  spaced frames with the ffmpeg bundled in `imageio-ffmpeg`, and runs the same Claude walkaround review
-  right away (step per frame, defects, odometer, work order and PTI alert as usual). Reports are marked "uploaded".
+  spaced frames with the ffmpeg bundled in `imageio-ffmpeg`, and runs the same Claude PTI review
+  in the background (bell note when done). Uploaded videos are judged on whatever part of the truck each frame
+  shows, not against the steps: no "wrong photo" or missing-step retakes, only real defects flag it. The sound is
+  transcribed on the server with faster-whisper (`small`, CPU, model in `models/`, about 1 min per minute of video)
+  and goes to the review as the driver's notes.
+- **Background jobs** (`app/background.py`): PTI video uploads, PTI rechecks, the EFS import, the price list and the
+  EFS station list run in a thread after the upload; the result arrives as a bell note with a link.
 - **Truck Telegram groups**: one group per truck, with its own PTI reminders and
   nudges when the truck drives without a pre-trip.
 - **Fleet map** on the dashboard, coloured by what each truck needs.

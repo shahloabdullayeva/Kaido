@@ -1,6 +1,6 @@
       <tr class="clickrow" data-href="/pti/report/{{ item.id }}" title="Open PTI #{{ item.id }}">
         <td><a class="rowlink" href="/pti/report/{{ item.id }}">{{ item.unit_number or '—' }}</a>
-          {% if item.source == 'samsara' %}<div class="subtle">from Samsara</div>{% elif item.mode == 'live' %}<div class="subtle">walkaround</div>{% elif item.mode == 'upload' %}<div class="subtle">walkaround, uploaded</div>{% endif %}
+          {% if item.source == 'samsara' %}<div class="subtle">from Samsara</div>{% elif item.mode == 'live' %}<div class="subtle">camera</div>{% elif item.mode == 'upload' %}<div class="subtle">uploaded</div>{% endif %}
           {% for flag in item.media_flags if flag != 'uploaded' %}<span class="badge bad">{{ flag_text.get(flag, flag) }}</span>{% endfor %}</td>
         <td>{{ kinds.get(item.kind, 'Inspection') }}</td>
         <td>{% if item.driver_id %}<a href="/drivers/{{ item.driver_id }}">{{ item.driver_name or '—' }}</a>{% else %}{{ item.driver_name or '—' }}{% endif %}</td>

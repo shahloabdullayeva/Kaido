@@ -193,7 +193,7 @@ class LiveCheck(BaseModel):
 
 
 LIVE_SYSTEM = (
-    "You check one camera frame from a truck driver's walkaround inspection. Say whether the frame shows the "
+    "You check one camera frame from a truck driver's camera inspection. Say whether the frame shows the "
     "part the step asks for: 'yes' if it clearly does, 'no' if it shows something else (ground, sky, cab "
     "interior when outside is asked, another vehicle, a screen), 'unclear' if too dark, blurry or far. "
     "If you can see an obvious problem on that part (flat or low tire, tire damage, missing mudflap, broken or "
@@ -499,7 +499,7 @@ class WalkReview(BaseModel):
 
 
 REVIEW_SYSTEM = (
-    "You review the frames of a truck driver's camera walkaround inspection (DOT pre-trip or post-trip of a "
+    "You review the frames of a truck driver's camera inspection (DOT pre-trip or post-trip of a "
     "Class 8 tractor and trailer). The steps and what each should show are listed first. Each frame says which "
     "step it was taken for, or 'unknown' when the driver uploaded it from the gallery: then set 'step' to the "
     "key of the step it shows best, or 'none'. For a known step, copy its key. For every frame: 'ok' if it shows "
@@ -512,6 +512,13 @@ REVIEW_SYSTEM = (
     "Only report what is visible; never call something unsafe unless the frame shows it. Notes are for a fleet "
     "manager, plain words, under 20 words. Read the odometer from a dash frame if you can, else null. "
     "'summary' is one sentence. 'needs_attention' is true when any frame is 'issue' or 'wrong_photo'."
+)
+UPLOAD_SYSTEM = (
+    " This inspection is a video the office uploaded, not the guided step-by-step inspection. Frames are not tied to steps and may "
+    "show any part of the truck or trailer (engine bay, underneath, frame, cab, catwalk, coupling, and so on). Judge "
+    "each frame on what it shows: 'ok' for any truck or trailer part with nothing wrong, 'issue' for a visible problem, "
+    "'unclear' only when nothing can be made out. Never use 'wrong_photo' because a frame is not one of the steps. "
+    "Set 'step' to the matching step key when it fits one, else 'none'. 'needs_attention' is true only for an 'issue'."
 )
 MAX_REVIEW_FRAMES = 20
 
@@ -539,6 +546,7 @@ def review(inspection):
     if len(picked) > MAX_REVIEW_FRAMES:
         stride = len(picked) / MAX_REVIEW_FRAMES
         picked = [picked[int(i * stride)] for i in range(MAX_REVIEW_FRAMES)]
+    uploaded = inspection["mode"] == "upload"
     listing = "\n".join(f"- {s['key']}: {s['title']['en']}, should show {s['look']}" for s in steps)
     content = [{"type": "text", "text": "Steps:\n" + listing}]
     for number, (photo, path) in enumerate(picked, 1):
@@ -553,7 +561,7 @@ def review(inspection):
         response = anthropic.Anthropic(api_key=config.ANTHROPIC_API_KEY).messages.parse(
             model=MODEL,
             max_tokens=6000,
-            system=REVIEW_SYSTEM,
+            system=REVIEW_SYSTEM + (UPLOAD_SYSTEM if uploaded else ""),
             output_config={"effort": "low"},
             messages=[{"role": "user", "content": content}],
             output_format=WalkReview,
@@ -579,11 +587,12 @@ def review(inspection):
         findings.append({"photo_id": photo["id"], "label": step_title(steps, step), "marked": "walkaround",
                          "step": step, "verdict": finding.verdict, "severity": finding.severity, "note": finding.note})
     covered = {f["step"] for f in findings if f["step"] and f["verdict"] in ("ok", "issue")}
-    missing = [s["title"]["en"] for s in steps if s["key"] not in covered]
-    result = {"summary": parsed.summary, "needs_attention": parsed.needs_attention, "findings": findings,
+    missing = [] if uploaded else [s["title"]["en"] for s in steps if s["key"] not in covered]
+    attention = any(f["verdict"] == "issue" for f in findings) if uploaded else parsed.needs_attention
+    result = {"summary": parsed.summary, "needs_attention": attention, "findings": findings,
               "model": MODEL, "cost_usd": round(cost, 4), "missing_steps": missing, "odometer": parsed.odometer}
     execute("update inspections set ai_status = %s, ai_result = %s::jsonb, ai_checked_at = now() where id = %s",
-            ("flagged" if parsed.needs_attention else ("retake" if missing else "clear"), json.dumps(result), inspection["id"]))
+            ("flagged" if attention else ("retake" if missing else "clear"), json.dumps(result), inspection["id"]))
     if parsed.odometer and parsed.odometer > 0:
         execute("update inspections set odometer = %s where id = %s", (parsed.odometer, inspection["id"]))
     order_id = open_work_order(inspection, result)
@@ -608,7 +617,7 @@ def open_work_order(inspection, result):
         parts.append(f"Driver's voice note: {voice}")
     elif has_voice:
         parts.append("Driver left a voice note (attached)")
-    description = ("Walkaround PTI, AI suggestions to check (not a safety guarantee): " + "; ".join(parts))[:2000]
+    description = ("PTI, AI suggestions to check (not a safety guarantee): " + "; ".join(parts))[:2000]
     order = insert(
         """insert into maintenance_orders (company_id, asset_type, truck_id, driver_id, kind, status, priority,
              reported_at, description, odometer)
@@ -620,7 +629,7 @@ def open_work_order(inspection, result):
     _copy_files(inspection, order["id"], [f["photo_id"] for f in flagged])
     from . import work_orders
     work_orders.add_comment(inspection["company_id"], order["id"], "event",
-                            f"opened from walkaround PTI #{inspection['id']}", None, "Kaido")
+                            f"opened from PTI #{inspection['id']}", None, "Kaido")
     return order["id"]
 
 
@@ -655,13 +664,13 @@ def _alert(inspection, result, order_id):
     missing = result.get("missing_steps") or []
     truck = one("select unit_number from trucks where id = %s", (inspection["truck_id"],))
     unit = escape(truck["unit_number"] if truck else "?")
-    caption = (f"<b>Walkaround video</b> · Unit {unit} · {escape(inspection['driver_name'] or 'driver')}\n"
+    caption = (f"<b>PTI video</b> · Unit {unit} · {escape(inspection['driver_name'] or 'driver')}\n"
                f"{config.APP_URL}/pti/report/{inspection['id']}")
     if not flagged and not order_id and not missing and not [f for f in flags if f != "uploaded"]:
         if send_video(inspection, caption + "\nAI: clear."):
             notify(inspection, truck, result)
         return
-    lines = [f"<b>Walkaround PTI</b> · Unit {escape(truck['unit_number'] if truck else '?')}",
+    lines = [f"<b>PTI</b> · Unit {escape(truck['unit_number'] if truck else '?')}",
              f"{pti.KINDS.get(inspection['kind'], 'Inspection')} by {escape(inspection['driver_name'] or 'driver')}"
              + (" · " + ", ".join(FLAG_TEXT.get(f, f) for f in flags) if flags else ""),
              "AI suggestions to check: " + escape(result["summary"])]
@@ -684,7 +693,7 @@ def notify(inspection, truck, result):
     from . import cat
     unit = truck["unit_number"] if truck else "?"
     state = "needs attention" if result.get("needs_attention") else ("retake needed" if result.get("missing_steps") else "clear")
-    message = f"Walkaround PTI, unit {unit}: {state}. {result['summary']}"[:500]
+    message = f"PTI, unit {unit}: {state}. {result['summary']}"[:500]
     for admin in rows("""select distinct m.user_id from memberships m join users u on u.id = m.user_id
                          where m.company_id = %s and m.role = 'admin' and u.status = 'active'""", (inspection["company_id"],)):
         cat.send(admin["user_id"], message, href=f"/pti/report/{inspection['id']}",
@@ -780,4 +789,75 @@ def from_video(truck, kind, driver_id, driver_name, upload, ip):
                values (%s, %s, null, %s, %s) returning id""",
             (session["id"], f"video{index}", f"{truck['company_id']}/{name}", len(jpeg)),
         )
+    try:
+        speech = video_speech(path)
+    except Exception:
+        log.warning("speech from %s failed", path, exc_info=True)
+        speech = None
+    if speech:
+        meta = dict(session["meta"] or {})
+        meta["voice_text"] = speech
+        execute("update walk_sessions set meta = %s::jsonb where id = %s", (json.dumps(meta), session["id"]))
+        session = one("select * from walk_sessions where id = %s", (session["id"],))
     return finish(truck, session, {}), None
+
+
+WHISPER_MODEL = "small"
+_whisper = None
+
+
+def video_speech(path):
+    import subprocess
+    import tempfile
+    from pathlib import Path
+    import imageio_ffmpeg
+    from faster_whisper import WhisperModel
+    global _whisper
+    with tempfile.TemporaryDirectory() as folder:
+        audio = Path(folder) / "audio.wav"
+        subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-loglevel", "error", "-i", str(path), "-vn", "-ac", "1",
+                        "-ar", "16000", str(audio)], capture_output=True, timeout=240, check=False)
+        if not audio.exists() or audio.stat().st_size < 32000:
+            return None
+        if _whisper is None:
+            _whisper = WhisperModel(WHISPER_MODEL, device="cpu", compute_type="int8",
+                                    download_root=str(pti.PHOTO_DIR.parent.parent / "models"))
+        segments, _ = _whisper.transcribe(str(audio), vad_filter=True, beam_size=1)
+        text = " ".join(segment.text.strip() for segment in segments).strip()
+    return text[:2000] or None
+
+
+class SavedUpload:
+    def __init__(self, path, filename):
+        self.filename = filename
+        self.mimetype = None
+        self.stream = open(path, "rb")
+
+    def close(self):
+        self.stream.close()
+
+
+def keep_upload(upload):
+    import shutil
+    import tempfile
+    if not upload or not upload.filename:
+        return None
+    handle, path = tempfile.mkstemp(prefix="kaido-upload-", dir=str(_photo_dir("incoming")))
+    with open(handle, "wb") as out:
+        shutil.copyfileobj(upload.stream, out, 1024 * 1024)
+    return path
+
+
+def from_saved(truck, kind, driver_id, driver_name, path, filename, ip):
+    import os
+    saved = SavedUpload(path, filename)
+    try:
+        inspection_id, problem = from_video(truck, kind, driver_id, driver_name, saved, ip)
+    finally:
+        saved.close()
+        os.unlink(path)
+    if problem:
+        raise ValueError(problem)
+    item = one("select * from inspections where id = %s", (inspection_id,))
+    result = None if advisor.over_budget() else review(item)
+    return inspection_id, result
