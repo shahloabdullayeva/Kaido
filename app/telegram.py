@@ -117,6 +117,7 @@ def introduce(chat_id):
         log.warning("intro to %s failed: %s", chat_id, redact(str(err)))
 
 
+def call(method, payload=None, files=None):
     if not enabled():
         print(f"[telegram:disabled] {method}")
         return {"ok": False, "reason": "no_token"}
