@@ -93,7 +93,7 @@ def company_trailers():
     return rows(
         """select tr.id, tr.unit_number, tr.kind, tr.truck_id, tr.location, t.unit_number as truck_unit
            from trailers tr left join trucks t on t.id = tr.truck_id
-           where tr.company_id = %s and tr.status <> 'sold' order by lower(tr.unit_number)""",
+           where tr.company_id = %s and tr.status not in ('sold', 'archived') order by lower(tr.unit_number)""",
         (g.company["id"],),
     )
 
@@ -966,7 +966,7 @@ def saved_shops():
             for shop in shops]
     trucks = [{"id": truck["id"], "unit": truck["unit_number"], "lat": float(truck["latitude"]), "lon": float(truck["longitude"])}
               for truck in rows("""select id, unit_number, latitude, longitude from trucks
-                                   where company_id = %s and latitude is not null and status <> 'sold' and not is_outside""",
+                                   where company_id = %s and latitude is not null and status not in ('sold', 'archived') and not is_outside""",
                                 (g.company["id"],))]
     return render_template("maintenance/saved_shops.html", title="Saved shops", active="/maintenance", wide=True,
                            shops=shops, pins=pins, truck_pins=trucks, google_on=google_places.available())

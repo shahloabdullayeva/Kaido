@@ -82,7 +82,7 @@ def run(company_id, user_id, filename, data):
             + ", ".join(h for h in headers if h)[:400]
         )
     trucks = rows(
-        "select id, unit_number, fuel_card_last4, odometer from trucks where company_id = %s and status <> 'sold'",
+        "select id, unit_number, fuel_card_last4, odometer from trucks where company_id = %s and status not in ('sold', 'archived')",
         (company_id,),
     )
     by_unit = {sheets.unit_key(t["unit_number"]): t for t in trucks}

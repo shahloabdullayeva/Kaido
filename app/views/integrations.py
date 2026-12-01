@@ -29,7 +29,7 @@ def index():
     counts = {
         "linked": len({link["truck_id"] for link in samsara if link["truck_id"]}),
         "unlinked": sum(1 for link in samsara if not link["truck_id"]),
-        "trucks": one("select count(*) as n from trucks where company_id = %s and status <> 'sold'", (company_id,))["n"],
+        "trucks": one("select count(*) as n from trucks where company_id = %s and status not in ('sold', 'archived')", (company_id,))["n"],
     }
     return render_template("integrations/index.html", title="Integrations", active="/integrations",
                            integration=integration, links=samsara, runs=runs, counts=counts,

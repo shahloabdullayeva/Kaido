@@ -135,7 +135,7 @@ def faults(filters):
 def fleet(filters):
     data = []
     for truck in trucks_with_service(filters["company_id"]):
-        if truck["status"] == "sold":
+        if truck["status"] in ("sold", "archived"):
             continue
         if filters.get("truck_id") and truck["id"] != filters["truck_id"]:
             continue

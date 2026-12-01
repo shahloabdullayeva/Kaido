@@ -70,7 +70,7 @@ def platform():
         billing.issue_missing()
         invoices = billing.everything()
         companies = rows(
-            """select c.*, (select count(*) from trucks t where t.company_id = c.id and t.status <> 'sold'
+            """select c.*, (select count(*) from trucks t where t.company_id = c.id and t.status not in ('sold', 'archived')
                               and not t.is_outside) as truck_count
                from companies c where c.status = 'active' order by lower(c.name)"""
         )

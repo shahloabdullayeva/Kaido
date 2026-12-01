@@ -211,15 +211,16 @@ def link_vehicles(company_id, client):
                 )
             if not match and name:
                 unit = unit_from_name(name)
+                same = "(vin is null or %s::text is null or upper(vin) = upper(%s))"
                 if unit:
                     match = one(
-                        "select id from trucks where company_id = %s and lower(unit_number) = lower(%s) limit 1",
-                        (company_id, unit),
+                        f"select id from trucks where company_id = %s and lower(unit_number) = lower(%s) and {same} limit 1",
+                        (company_id, unit, vin, vin),
                     )
                 if not match:
                     match = one(
-                        "select id from trucks where company_id = %s and lower(unit_number) = lower(%s) limit 1",
-                        (company_id, name),
+                        f"select id from trucks where company_id = %s and lower(unit_number) = lower(%s) and {same} limit 1",
+                        (company_id, name, vin, vin),
                     )
             truck_id = match["id"] if match else None
         insert(

@@ -524,7 +524,7 @@ def run(company=None, send=True, force=False):
             path.write_bytes(render_fleet(data, start))
             done[target["name"]] = {"preview": str(path), "caption": fleet_caption(data, start)}
             continue
-        trucks = rows(TRUCK_SQL + " where t.company_id = %s and t.telegram_chat_id is not null and t.status <> 'sold'",
+        trucks = rows(TRUCK_SQL + " where t.company_id = %s and t.telegram_chat_id is not null and t.status not in ('sold', 'archived')",
                       (target["id"],))
         drivers = sum(1 for truck in trucks if send_driver(truck))
         done[target["name"]] = {"drivers": drivers, "office": send_fleet(target)}

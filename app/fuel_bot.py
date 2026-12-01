@@ -846,7 +846,7 @@ def prefs_callback(query, parts, chat_id, message_id):
 
 
 def group_truck(chat_id, message):
-    trucks = rows(TRUCK_SQL + " where t.telegram_chat_id = %s and t.status <> 'sold' order by t.id", (chat_id,))
+    trucks = rows(TRUCK_SQL + " where t.telegram_chat_id = %s and t.status not in ('sold', 'archived') order by t.id", (chat_id,))
     if len(trucks) <= 1:
         return trucks[0] if trucks else None
     sender = (message.get("from") or {}).get("id")

@@ -103,7 +103,7 @@ def active_trucks():
         """select t.id, t.unit_number, t.status, t.odometer, t.driver_id, t.is_outside, t.outside_carrier,
                   d.name as driver_name, t.make, t.model, t.year
            from trucks t left join drivers d on d.id = t.driver_id
-           where t.company_id = %s and t.status <> 'sold' order by t.is_outside, lower(t.unit_number)""",
+           where t.company_id = %s and t.status not in ('sold', 'archived') order by t.is_outside, lower(t.unit_number)""",
         (g.company["id"],),
     )
 
@@ -119,6 +119,6 @@ def active_drivers():
 def carrier_groups():
     return [row["carrier_group"] for row in rows(
         """select distinct carrier_group from trucks where company_id = %s and carrier_group is not null
-           and status <> 'sold' order by carrier_group""",
+           and status not in ('sold', 'archived') order by carrier_group""",
         (g.company["id"],),
     )]

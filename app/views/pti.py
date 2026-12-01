@@ -216,7 +216,7 @@ def photo(photo_id):
 @role_required("admin")
 def stickers():
     trucks = rows(
-        """select * from trucks where company_id = %s and status <> 'sold' and not is_outside
+        """select * from trucks where company_id = %s and status not in ('sold', 'archived') and not is_outside
            order by lower(unit_number)""",
         (g.company["id"],),
     )
@@ -236,7 +236,7 @@ def stickers():
 def links():
     trucks = rows(
         """select t.id, t.unit_number, t.driver_id, t.telegram_chat_id, t.telegram_chat_title
-           from trucks t where t.company_id = %s and t.status <> 'sold' and not t.is_outside
+           from trucks t where t.company_id = %s and t.status not in ('sold', 'archived') and not t.is_outside
            order by lower(t.unit_number)""",
         (g.company["id"],),
     )

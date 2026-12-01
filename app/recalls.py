@@ -83,9 +83,9 @@ def run(notify=True):
     baseline = not one("select 1 from recall_checks limit 1")
     cache, new_campaigns, linked, vehicles = {}, [], 0, 0
     targets = [("trucks", row) for row in rows(
-        "select t.* from trucks t join companies c on c.id = t.company_id where c.status = 'active' and t.status <> 'sold' and t.vin is not null")]
+        "select t.* from trucks t join companies c on c.id = t.company_id where c.status = 'active' and t.status not in ('sold', 'archived') and t.vin is not null")]
     targets += [("trailers", dict(row, model=None)) for row in rows(
-        "select r.* from trailers r join companies c on c.id = r.company_id where c.status = 'active' and r.status <> 'sold' and r.vin is not null")]
+        "select r.* from trailers r join companies c on c.id = r.company_id where c.status = 'active' and r.status not in ('sold', 'archived') and r.vin is not null")]
     for table, vehicle in targets:
         vehicle = fill_vehicle(table, vehicle)
         if not (vehicle.get("make") and vehicle.get("model") and vehicle.get("year")):

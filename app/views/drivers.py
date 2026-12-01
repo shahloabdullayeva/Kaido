@@ -81,7 +81,7 @@ def detail(driver_id):
     driver = one("select * from drivers where id = %s and company_id = %s", (driver_id, g.company["id"]))
     if not driver:
         return render_template("errors/404.html"), 404
-    truck = one("select id from trucks where driver_id = %s and company_id = %s and status <> 'sold' order by updated_at desc limit 1",
+    truck = one("select id from trucks where driver_id = %s and company_id = %s and status not in ('sold', 'archived') order by updated_at desc limit 1",
                 (driver_id, g.company["id"]))
     if truck:
         return redirect(f"/trucks/{truck['id']}")

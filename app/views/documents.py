@@ -14,9 +14,9 @@ OWNER_COLUMN = {"driver": "driver_id", "truck": "truck_id", "trailer": "trailer_
 def owners(company_id):
     return {
         "driver": rows("select id, name as label from drivers where company_id = %s and status = 'active' order by name", (company_id,)),
-        "truck": rows("""select id, unit_number as label from trucks where company_id = %s and status <> 'sold'
+        "truck": rows("""select id, unit_number as label from trucks where company_id = %s and status not in ('sold', 'archived')
                          order by lower(unit_number)""", (company_id,)),
-        "trailer": rows("select id, unit_number as label from trailers where company_id = %s and status <> 'sold' order by lower(unit_number)",
+        "trailer": rows("select id, unit_number as label from trailers where company_id = %s and status not in ('sold', 'archived') order by lower(unit_number)",
                         (company_id,)),
     }
 

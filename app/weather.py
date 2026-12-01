@@ -140,7 +140,7 @@ def refresh():
 
 def match_trucks():
     alerts = rows("select id, geometry, bbox from weather_alerts where active and coalesce(ends, expires, now() + interval '1 day') > now()")
-    trucks = rows("select id, company_id, latitude, longitude from trucks where latitude is not null and status <> 'sold'")
+    trucks = rows("select id, company_id, latitude, longitude from trucks where latitude is not null and status not in ('sold', 'archived')")
     hits = set()
     for alert in alerts:
         box = [float(v) for v in alert["bbox"]] if alert["bbox"] else None

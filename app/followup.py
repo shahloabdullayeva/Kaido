@@ -30,7 +30,7 @@ def _section(title, lines, total=None):
 
 def build(company, today):
     company_id = company["id"]
-    fleet = [t for t in trucks_with_service(company_id) if not t.get("is_outside") and t["status"] != "sold"]
+    fleet = [t for t in trucks_with_service(company_id) if not t.get("is_outside") and t["status"] not in ("sold", "archived")]
     overdue, soon, no_baseline = [], [], 0
     for truck in fleet:
         for item in service_status(truck):

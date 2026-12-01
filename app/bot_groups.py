@@ -100,7 +100,7 @@ def truck_matches(title, company_ids):
         """select t.id, t.unit_number, t.company_id, t.telegram_chat_id, c.name as company_name, d.name as driver_name,
                   exists (select 1 from vehicle_links v where v.truck_id = t.id and v.provider = 'samsara') as samsara
            from trucks t join companies c on c.id = t.company_id left join drivers d on d.id = t.driver_id
-           where t.company_id = any(%s) and t.status <> 'sold' and coalesce(t.is_outside, false) = false""",
+           where t.company_id = any(%s) and t.status not in ('sold', 'archived') and coalesce(t.is_outside, false) = false""",
         (company_ids,),
     )
     found = [t for t in trucks if keys and unit_key(t["unit_number"]) in keys]

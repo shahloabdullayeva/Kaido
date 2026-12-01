@@ -14,7 +14,7 @@ from ..tenancy import active_drivers, at_least, carrier_groups, company_required
 
 bp = Blueprint("trucks", __name__)
 
-STATUSES = ["active", "shop", "out_of_service", "sold"]
+STATUSES = ["active", "shop", "out_of_service", "sold", "archived"]
 DUTY = ["standard", "severe"]
 
 
@@ -98,7 +98,7 @@ def baseline_trucks(kind):
              (select max(m.performed_on) from maintenance_orders m
                where m.truck_id = t.id and m.kind = %s and m.status = 'done') as last_on
            from trucks t left join drivers d on d.id = t.driver_id
-           where t.company_id = %s and t.status <> 'sold' and not t.is_outside
+           where t.company_id = %s and t.status not in ('sold', 'archived') and not t.is_outside
            order by lower(t.unit_number)""",
         (kind, kind, g.company["id"]),
     )

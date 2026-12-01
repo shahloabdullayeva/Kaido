@@ -1930,3 +1930,5 @@ alter table companies add column if not exists alerts_with integer references co
 alter table fuel_offers add column if not exists shown integer not null default 0;
 alter table fuel_offers add column if not exists pin_message_id bigint;
 alter table bot_groups add column if not exists fuel_only boolean not null default false;
+alter table trucks drop constraint if exists trucks_status_check;
+alter table trucks add constraint trucks_status_check check (status in ('active','shop','out_of_service','sold','archived'));

@@ -30,7 +30,7 @@ def values(source):
 
 
 def trucks(company_id):
-    return rows("select id, unit_number from trucks where company_id = %s and status <> 'sold' order by lower(unit_number)",
+    return rows("select id, unit_number from trucks where company_id = %s and status not in ('sold', 'archived') order by lower(unit_number)",
                 (company_id,))
 
 

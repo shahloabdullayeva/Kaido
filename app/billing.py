@@ -23,7 +23,7 @@ def rate_for(company):
 
 def truck_count(company_id):
     row = one(
-        "select count(*) as n from trucks where company_id = %s and status <> 'sold' and not is_outside",
+        "select count(*) as n from trucks where company_id = %s and status not in ('sold', 'archived') and not is_outside",
         (company_id,),
     )
     return row["n"]

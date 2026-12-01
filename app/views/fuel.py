@@ -665,7 +665,7 @@ def settings():
     company = one("select * from companies where id = %s", (g.company["id"],))
     from .. import bot_groups
     groups = bot_groups.unlinked() if g.user.get("platform_role") else []
-    units = rows("""select id, unit_number from trucks where company_id = %s and status <> 'sold'
+    units = rows("""select id, unit_number from trucks where company_id = %s and status not in ('sold', 'archived')
                     and telegram_chat_id is null order by lower(unit_number)""", (g.company["id"],))
     return render_template("fuel/settings.html", title="Fuel assistant", active="/fuel", company=company, prefs=prefs,
                            weekdays=list(enumerate(WEEKDAY_NAMES, start=1)), trucks=connected_trucks(), needs=fuel.NEEDS,
@@ -707,7 +707,7 @@ def connected_trucks():
         """select t.id, t.unit_number, t.telegram_chat_title, t.fuel_percent, t.fuel_percent_at, t.location, t.located_at,
                   d.name as driver_name
            from trucks t left join drivers d on d.id = t.driver_id
-           where t.company_id = %s and t.telegram_chat_id is not null and t.status <> 'sold'
+           where t.company_id = %s and t.telegram_chat_id is not null and t.status not in ('sold', 'archived')
            order by lower(t.unit_number)""",
         (g.company["id"],),
     )

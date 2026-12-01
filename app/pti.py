@@ -63,7 +63,7 @@ def truck_by_token(token):
         """select t.*, c.name as company_name, c.timezone as company_timezone, d.name as driver_name
            from trucks t join companies c on c.id = t.company_id
            left join drivers d on d.id = t.driver_id
-           where t.pti_token = %s and c.status = 'active' and t.status <> 'sold'""",
+           where t.pti_token = %s and c.status = 'active' and t.status not in ('sold', 'archived')""",
         (token,),
     )
     if truck:
@@ -73,7 +73,7 @@ def truck_by_token(token):
                   l.driver_id as link_driver_id, l.driver_name as link_driver_name
            from pti_links l join trucks t on t.id = l.truck_id join companies c on c.id = t.company_id
            left join drivers d on d.id = t.driver_id
-           where l.token = %s and c.status = 'active' and t.status <> 'sold'""",
+           where l.token = %s and c.status = 'active' and t.status not in ('sold', 'archived')""",
         (token,),
     )
 
@@ -296,7 +296,7 @@ def today_board(company, day=None):
                     and i.submitted_at >= %s and i.submitted_at < %s) as pre_trips,
                   (select max(i.submitted_at) from inspections i where i.truck_id = t.id) as last_at
            from trucks t left join drivers d on d.id = t.driver_id
-           where t.company_id = %s and not t.is_outside and t.status <> 'sold'
+           where t.company_id = %s and not t.is_outside and t.status not in ('sold', 'archived')
            order by lower(t.unit_number)""",
         (start, end, start, end, company["id"]),
     )

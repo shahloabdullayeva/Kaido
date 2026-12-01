@@ -28,7 +28,7 @@ def link_code(truck):
 def claim_group(code, chat):
     truck = one(
         """select t.*, c.name as company_name from trucks t join companies c on c.id = t.company_id
-           where t.telegram_link_code = %s and c.status = 'active' and t.status <> 'sold'""",
+           where t.telegram_link_code = %s and c.status = 'active' and t.status not in ('sold', 'archived')""",
         (code,),
     )
     if not truck:
@@ -62,12 +62,12 @@ def disconnect(company_id, truck_id):
 
 
 def group_trucks(chat_id):
-    return rows(TRUCK_SQL + " where t.telegram_chat_id = %s and t.status <> 'sold' order by lower(t.unit_number)",
+    return rows(TRUCK_SQL + " where t.telegram_chat_id = %s and t.status not in ('sold', 'archived') order by lower(t.unit_number)",
                 (chat_id,))
 
 
 def connected(company_id):
-    return rows(TRUCK_SQL + """ where t.company_id = %s and t.telegram_chat_id is not null and t.status <> 'sold'
+    return rows(TRUCK_SQL + """ where t.company_id = %s and t.telegram_chat_id is not null and t.status not in ('sold', 'archived')
                                 order by lower(t.unit_number)""", (company_id,))
 
 

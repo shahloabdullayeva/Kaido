@@ -19,7 +19,7 @@ def find(company_id, text):
                      "href": f"/trucks/{r['id']}"} for r in rows(
         """select t.id, t.unit_number, t.carrier_group, t.plate, t.vin, d.name as driver_name from trucks t
            left join drivers d on d.id = t.driver_id
-           where t.company_id = %(c)s and t.status <> 'sold'
+           where t.company_id = %(c)s and t.status not in ('sold', 'archived')
              and (t.unit_number ilike %(like)s or coalesce(t.unit_label, '') ilike %(like)s or coalesce(t.vin, '') ilike %(like)s
                   or coalesce(t.plate, '') ilike %(like)s or coalesce(t.carrier_group, '') ilike %(like)s)
            order by (lower(t.unit_number) = lower(%(text)s)) desc, (t.unit_number ilike %(start)s) desc, t.is_outside,
