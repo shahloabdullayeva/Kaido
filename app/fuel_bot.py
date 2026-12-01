@@ -35,8 +35,11 @@ EXPIRE_HOURS = 12
 SHOWN = 3
 AGE_PENALTY_PER_DAY = 0.004
 KEPT = 6
-AHEAD_DEGREES = 70
-NEAR_MILES = 12
+AHEAD_DEGREES = 45
+NEAR_MILES = 5
+ROAD_SIDE_MILES = 6
+ROAD_SIDE_SHARE = 0.3
+RECENT_MINUTES = 25
 MIN_RADIUS = 50
 NUMBERS = ["1.", "2.", "3.", "4.", "5.", "6."]
 SKIP_REASONS = [
@@ -136,6 +139,30 @@ def state_of(truck):
     return found.group(1) if found else None
 
 
+def road_bearing(truck):
+    if truck.get("latitude") is None:
+        return None
+    recent = rows(
+        """select latitude, longitude from truck_positions where truck_id = %s and latitude is not null
+             and recorded_at > now() - make_interval(mins => %s) order by recorded_at limit 1""",
+        (truck["id"], RECENT_MINUTES),
+    )
+    if recent and fuel.haversine(recent[0]["latitude"], recent[0]["longitude"], truck["latitude"], truck["longitude"]) >= 5:
+        return fuel.bearing(recent[0]["latitude"], recent[0]["longitude"], truck["latitude"], truck["longitude"])
+    return travel_bearing(truck)
+
+
+def on_the_road(heading, truck, station):
+    import math
+    direction = fuel.bearing(truck["latitude"], truck["longitude"], station["latitude"], station["longitude"])
+    angle = fuel.angle_between(heading, direction)
+    if angle > AHEAD_DEGREES:
+        return False
+    along = station["miles"] * math.cos(math.radians(angle))
+    side = station["miles"] * math.sin(math.radians(angle))
+    return side <= max(ROAD_SIDE_MILES, along * ROAD_SIDE_SHARE)
+
+
 def travel_bearing(truck):
     track = rows(
         """select latitude, longitude from truck_positions where truck_id = %s and latitude is not null
@@ -193,7 +220,7 @@ def suggestions(truck, prefs=None, limit=KEPT):
     radius = min(int(truck["fuel_search_miles"] or 150), reach / fuel.ROAD_FACTOR) if reach is not None else int(truck["fuel_search_miles"] or 150)
     radius = max(radius, MIN_RADIUS)
     stations = fuel.nearby_stations(truck["latitude"], truck["longitude"], radius)
-    heading = travel_bearing(truck)
+    heading = road_bearing(truck)
     moving = heading is not None
     pricey = expensive_states()
     here = state_of(truck)
@@ -214,8 +241,7 @@ def suggestions(truck, prefs=None, limit=KEPT):
             continue
         ahead = True
         if moving and station["miles"] > NEAR_MILES:
-            ahead = fuel.angle_between(heading, fuel.bearing(
-                truck["latitude"], truck["longitude"], station["latitude"], station["longitude"])) <= AHEAD_DEGREES
+            ahead = on_the_road(heading, truck, station)
         if not ahead:
             continue
         station["road_miles"] = round(station["miles"] * fuel.ROAD_FACTOR)
