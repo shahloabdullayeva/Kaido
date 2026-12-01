@@ -1002,6 +1002,7 @@ token, and Love's.
 
 After the AI review a walkaround is `flagged` (needs attention), `retake` (some steps had no usable frame) or `clear` (every step covered). The office alert lists the steps to retake, and every company admin also gets it in the Kaido bell.
 New bell notes pop open for 2 seconds, then close and stay counted on the bell until Got it.
+Each step waits until the live AI check says the frame shows the right part (no time limit). Frames darker than 18/255 are rejected on the phone with "Too dark" before any AI call. Only if the AI check is unavailable three times in a row does a step fall back to moving on after 5 seconds. The whole walkaround is recorded as one video (about 1 Mbit/s, MP4 or WebM), uploaded through the same background queue to `/pti/<token>/walk/video`, saved as an `inspection_photos` row (kind `video`, item `walkaround`) and shown on the PTI report. After the AI review it is sent with the PTI alert to the office (alerts group or admin chats; videos over 49 MB are not sent, only kept in Kaido).
 
 PTI page: reports not yet reviewed sit in "Waiting for review" at the top; the all-units "Today" board is gone (27 Nov).
 PTI -> Driver link (`/pti/links`): pick a unit, pick a driver or type a new one (name, phone; a new driver row is made),

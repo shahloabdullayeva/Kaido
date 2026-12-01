@@ -22,10 +22,12 @@ LANGS = ("en", "ru", "uz")
 ARROWS = ("up", "left", "right", "down", "none")
 CHECK_EDGE = 768
 FRAME_EDGE = 1280
-MAX_CHECKS = 60
+MAX_CHECKS = 400
 MAX_FRAMES = 40
 MAX_FRAME_BYTES = 8 * 1024 * 1024
 MAX_VOICE_BYTES = 15 * 1024 * 1024
+MAX_VIDEO_BYTES = 200 * 1024 * 1024
+SEND_VIDEO_BYTES = 49 * 1024 * 1024
 OLD_MEDIA_HOURS = 4
 MISMATCH_MILES = 1.0
 TRUCK_FIX_HOURS = 3
@@ -322,6 +324,62 @@ def save_voice(session, form, upload):
     return True
 
 
+def save_video(session, upload):
+    if not upload:
+        return False
+    found = pti.video_type(upload)
+    if not found:
+        return False
+    suffix, kind = found
+    name = f"{uuid.uuid4().hex}{suffix}"
+    target = _photo_dir(session["company_id"]) / name
+    size = 0
+    with open(target, "wb") as out:
+        while True:
+            block = upload.stream.read(1024 * 1024)
+            if not block:
+                break
+            size += len(block)
+            if size > MAX_VIDEO_BYTES:
+                out.close()
+                target.unlink(missing_ok=True)
+                return False
+            out.write(block)
+    clip = {"path": f"{session['company_id']}/{name}", "type": kind, "bytes": size}
+    meta = dict((one("select meta from walk_sessions where id = %s", (session["id"],)) or {}).get("meta") or {})
+    meta["video"] = clip
+    execute("update walk_sessions set meta = %s::jsonb where id = %s", (json.dumps(meta), session["id"]))
+    if session["inspection_id"]:
+        _attach_video(session["company_id"], session["inspection_id"], clip)
+    return True
+
+
+def _attach_video(company_id, inspection_id, clip):
+    if one("select 1 from inspection_photos where inspection_id = %s and kind = 'video' and path = %s",
+           (inspection_id, clip["path"])):
+        return
+    execute(
+        """insert into inspection_photos (company_id, inspection_id, item, path, content_type, kind, bytes)
+           values (%s, %s, 'walkaround', %s, %s, 'video', %s)""",
+        (company_id, inspection_id, clip["path"], clip["type"], clip["bytes"]),
+    )
+
+
+def send_video(inspection, caption):
+    clip = one("""select * from inspection_photos where inspection_id = %s and kind = 'video' and item = 'walkaround'
+                  order by id desc limit 1""", (inspection["id"],))
+    path = pti.photo_file(clip) if clip else None
+    if not path or path.stat().st_size > SEND_VIDEO_BYTES:
+        return None
+    from .alert_group import office_video, chat_of
+    from .reminders import company_chats
+    from .telegram import send_video as telegram_video
+    data = path.read_bytes()
+    if chat_of(inspection["company_id"]):
+        return [office_video(inspection["company_id"], "pti", data, caption)]
+    return [telegram_video(chat, data, caption) for chat in company_chats(inspection["company_id"])]
+
+
 def _attach(session, frame):
     photo = insert(
         """insert into inspection_photos (company_id, inspection_id, item, step, path, content_type, bytes, taken_at,
@@ -408,6 +466,8 @@ def finish(truck, session, form):
     session = {**session, "inspection_id": item["id"]}
     for frame in frames:
         _attach(session, frame)
+    if meta.get("video"):
+        _attach_video(truck["company_id"], item["id"], meta["video"])
     voice = meta.get("voice")
     if voice:
         execute(
@@ -593,9 +653,14 @@ def _alert(inspection, result, order_id):
     flags = inspection["media_flags"] or []
     flagged = [f for f in result["findings"] if f["verdict"] in ("issue", "wrong_photo")]
     missing = result.get("missing_steps") or []
-    if not flagged and not order_id and not missing and not [f for f in flags if f != "uploaded"]:
-        return
     truck = one("select unit_number from trucks where id = %s", (inspection["truck_id"],))
+    unit = escape(truck["unit_number"] if truck else "?")
+    caption = (f"<b>Walkaround video</b> · Unit {unit} · {escape(inspection['driver_name'] or 'driver')}\n"
+               f"{config.APP_URL}/pti/report/{inspection['id']}")
+    if not flagged and not order_id and not missing and not [f for f in flags if f != "uploaded"]:
+        if send_video(inspection, caption + "\nAI: clear."):
+            notify(inspection, truck, result)
+        return
     lines = [f"<b>Walkaround PTI</b> · Unit {escape(truck['unit_number'] if truck else '?')}",
              f"{pti.KINDS.get(inspection['kind'], 'Inspection')} by {escape(inspection['driver_name'] or 'driver')}"
              + (" · " + ", ".join(FLAG_TEXT.get(f, f) for f in flags) if flags else ""),
@@ -611,6 +676,7 @@ def _alert(inspection, result, order_id):
     lines.append(f"{config.APP_URL}/pti/report/{inspection['id']}")
     from .alert_group import office
     office(inspection["company_id"], "pti", "\n".join(lines))
+    send_video(inspection, caption)
     notify(inspection, truck, result)
 
 

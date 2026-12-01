@@ -931,6 +931,7 @@ th .sortlink:hover { text-decoration: underline; }
 .walk-row { display: flex; align-items: center; gap: 8px; }
 .walk-status { flex: 1; font-size: 15px; color: #c9cdd8; }
 .walk-status.ok { color: #6fe39a; font-weight: 700; }
+.walk-status.warn { color: #ffcf6b; font-weight: 700; }
 .walk-skip { border: 1px solid #ffffff55; background: #0006; color: #fff; border-radius: 7px; padding: 8px 12px; font: inherit; font-size: 13px; }
 .walk-problem { background: #2a210fe6; color: #e9bf6a; padding: 8px 10px; border-radius: 8px; font-size: 14px; }
 .walk-hold { margin: 20px auto 6px; width: 210px; height: 210px; border-radius: 50%; border: 0; background: #e0261b; color: #fff; font: inherit; font-size: 17px; font-weight: 700; padding: 30px; user-select: none; -webkit-user-select: none; touch-action: none; box-shadow: 0 0 0 10px #e0261b33; }

@@ -23,6 +23,10 @@
     {% if item.ai_result and item.ai_result.missing_steps %}<div><span>Steps not shown</span><strong>{{ item.ai_result.missing_steps|join(', ') }}</strong></div>{% endif %}
     {% if item.ai_result and item.ai_result.cost_usd is defined %}<div><span>AI cost</span><strong>${{ '%.3f'|format(item.ai_result.cost_usd) }} for the review</strong></div>{% endif %}
   </div>
+  {% if walk.videos %}
+  <div class="pad"><strong>Walkaround video</strong>
+    {% for clip in walk.videos %}<video class="pti-video" src="/pti/photo/{{ clip.id }}" controls preload="metadata"></video>{% endfor %}</div>
+  {% endif %}
   {% if item.voice_text or walk.voice %}
   <div class="pad"><strong>Voice note</strong>
     {% if item.voice_text %}<p>{{ item.voice_text }}</p>{% endif %}

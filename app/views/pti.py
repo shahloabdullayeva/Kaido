@@ -96,7 +96,8 @@ def report(inspection_id):
         frames.sort(key=lambda p: (order.get(p["step"], 99), p["id"]))
         walk = {"frames": [{**p, "title": walkaround.step_title(steps, p["step"]), "finding": findings.get(p["id"])}
                            for p in frames],
-                "voice": [p for p in photos if p["kind"] == "audio"], "flags": walkaround.FLAG_TEXT,
+                "voice": [p for p in photos if p["kind"] == "audio"],
+                "videos": [p for p in photos if p["kind"] == "video" and p["item"] == "walkaround"], "flags": walkaround.FLAG_TEXT,
                 "seconds": int((item["submitted_at"] - item["started_at"]).total_seconds()) if item["started_at"] else None}
     return render_template(
         "pti/report.html", title=f"PTI #{item['id']}", active="/pti", item=item, sections=sections,
@@ -447,6 +448,15 @@ def walk_voice(token):
     if error:
         return error
     walkaround.save_voice(session, request.form, request.files.get("audio"))
+    return jsonify({"ok": True})
+
+
+@bp.post("/pti/<token>/walk/video")
+def walk_video(token):
+    truck, session, error = walk_session(token)
+    if error:
+        return error
+    walkaround.save_video(session, request.files.get("video"))
     return jsonify({"ok": True})
 
 

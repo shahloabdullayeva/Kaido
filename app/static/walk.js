@@ -11,7 +11,8 @@
       telegram: 'The camera may not work inside Telegram. Tap the menu (⋮ or ...) and choose Open in browser.',
       pick: 'Pick photos or one video of the truck', working: 'Preparing your files…', noFiles: 'Pick at least one photo or video.',
       oldForm: 'Use the old form', redo: 'Your last inspection was rejected:', speakOn: 'Voice on', speakOff: 'Voice off',
-      possible: 'Possible problem:', heard: 'Heard:' },
+      possible: 'Possible problem:', heard: 'Heard:',
+      dark: 'Too dark. Turn on a light or the flashlight.', notIt: 'Not that yet. Point the camera at it.', blurry: 'Hold still and move closer.' },
     ru: { pti: 'Предрейсовый осмотр', start: 'Начать осмотр', upload: 'Загрузить из галереи', pre: 'Перед рейсом', post: 'После рейса', who: 'Водитель',
       someone: 'Другой', name: 'Ваше имя', step: 'Шаг', of: 'из', looking: 'Ищу…', got: 'Готово',
       skip: 'Пропустить', wrong: 'Есть проблема?', wrongHint: 'То, что камера не видит, например утечка воздуха?',
@@ -22,7 +23,8 @@
       telegram: 'В Telegram камера может не работать. Нажмите меню (⋮ или ...) и выберите «Открыть в браузере».',
       pick: 'Выберите фото или одно видео грузовика', working: 'Подготовка файлов…', noFiles: 'Выберите хотя бы одно фото или видео.',
       oldForm: 'Старая форма', redo: 'Ваш прошлый осмотр отклонён:', speakOn: 'Голос вкл.', speakOff: 'Голос выкл.',
-      possible: 'Возможная проблема:', heard: 'Распознано:' },
+      possible: 'Возможная проблема:', heard: 'Распознано:',
+      dark: 'Слишком темно. Включите свет или фонарик.', notIt: 'Это не то. Наведите камеру на нужное место.', blurry: 'Держите ровно и подойдите ближе.' },
     uz: { pti: "Reys oldi ko'rigi", start: "Ko'rikni boshlash", upload: 'Galereyadan yuklash', pre: 'Reysdan oldin', post: 'Reysdan keyin', who: 'Haydovchi',
       someone: 'Boshqa', name: 'Ismingiz', step: 'Qadam', of: '/', looking: 'Qidirilmoqda…', got: 'Tayyor',
       skip: "O'tkazib yuborish", wrong: 'Muammo bormi?', wrongHint: "Kamera ko'rmaydigan narsa, masalan havo oqishi?",
@@ -33,7 +35,8 @@
       telegram: "Telegram ichida kamera ishlamasligi mumkin. Menyuni (⋮ yoki ...) bosing va «Brauzerda ochish»ni tanlang.",
       pick: 'Mashinaning rasmlarini yoki bitta videosini tanlang', working: 'Fayllar tayyorlanmoqda…', noFiles: 'Kamida bitta rasm yoki video tanlang.',
       oldForm: 'Eski shakl', redo: "Oldingi ko'rigingiz rad etildi:", speakOn: 'Ovoz yoqilgan', speakOff: "Ovoz o'chirilgan",
-      possible: 'Ehtimoliy muammo:', heard: 'Eshitildi:' },
+      possible: 'Ehtimoliy muammo:', heard: 'Eshitildi:',
+      dark: "Juda qorong'i. Chiroq yoki fonarni yoqing.", notIt: "Bu emas. Kamerani kerakli joyga qarating.", blurry: "Qimirlatmang va yaqinroq keling." },
   };
   const VOICES = { en: 'en-US', ru: 'ru-RU', uz: 'uz-UZ' };
   const QUEUE_DB = 'kaido-walk';
@@ -113,11 +116,12 @@
         if (!entry) break;
         const form = new FormData();
         Object.entries(entry.item.fields).forEach(([k, v]) => form.append(k, v == null ? '' : String(v)));
-        Object.entries(entry.item.files).forEach(([k, blob]) => form.append(k, blob, k + (blob.type.includes('audio') ? '.webm' : '.jpg')));
+        Object.entries(entry.item.files).forEach(([k, blob]) => form.append(k, blob, k + (blob.type.includes('mp4') ? '.mp4' : blob.type.includes('audio') || blob.type.includes('webm') ? '.webm' : '.jpg')));
         let status = 0;
         try {
           const ctrl = new AbortController();
-          const timer = setTimeout(() => ctrl.abort(), 60000);
+          const big = Object.values(entry.item.files).some((b) => b.size > 4 * 1024 * 1024);
+          const timer = setTimeout(() => ctrl.abort(), big ? 600000 : 60000);
           const res = await fetch(entry.item.url, { method: 'POST', body: form, signal: ctrl.signal, credentials: 'same-origin' });
           clearTimeout(timer);
           status = res.status;
@@ -241,12 +245,57 @@
     return toBlob(canvas, quality);
   };
 
+  const brightness = (source) => {
+    const w = source.videoWidth || source.width;
+    const h = source.videoHeight || source.height;
+    if (!w || !h) return 0;
+    const canvas = document.createElement('canvas');
+    canvas.width = 48;
+    canvas.height = 48;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(source, 0, 0, 48, 48);
+    const px = ctx.getImageData(0, 0, 48, 48).data;
+    let sum = 0;
+    for (let i = 0; i < px.length; i += 4) sum += 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2];
+    return sum / (px.length / 4);
+  };
+
   const video = $('[data-video]');
   let stream = null;
   let current = 0;
   let stepTimer = null;
   let stepToken = 0;
   let coords = null;
+
+  const DARK = 18;
+  let film = null;
+  let filmChunks = [];
+  const startFilm = () => {
+    if (!window.MediaRecorder || !stream) return;
+    const types = ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'];
+    const type = types.find((x) => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(x)) || '';
+    try {
+      film = new MediaRecorder(stream, { ...(type ? { mimeType: type } : {}), videoBitsPerSecond: 1000000 });
+    } catch (e) {
+      film = null;
+      return;
+    }
+    filmChunks = [];
+    film.ondataavailable = (e) => { if (e.data.size) filmChunks.push(e.data); };
+    film.start(1000);
+  };
+  const stopFilm = () => new Promise((resolve) => {
+    if (!film || film.state === 'inactive') return resolve();
+    const done = film;
+    film = null;
+    done.onstop = async () => {
+      const blob = new Blob(filmChunks, { type: (done.mimeType || 'video/webm').split(';')[0] });
+      filmChunks = [];
+      if (blob.size) await enqueue(`${base}/video`, { key }, { video: blob });
+      resolve();
+    };
+    try { done.stop(); } catch (e) { resolve(); }
+  });
 
   const stopCamera = () => {
     if (stream) stream.getTracks().forEach((tr) => tr.stop());
@@ -284,7 +333,7 @@
   const runStep = async () => {
     clearTimeout(stepTimer);
     const mine = ++stepToken;
-    if (current >= steps.length) { stopCamera(); return voiceStep(); }
+    if (current >= steps.length) { await stopFilm(); stopCamera(); return voiceStep(); }
     const step = steps[current];
     $('[data-step-count]').textContent = `${t('step')} ${current + 1} ${t('of')} ${steps.length}`;
     $('[data-step-title]').textContent = step.title[lang] || step.title.en;
@@ -299,24 +348,38 @@
     problem.hidden = true;
     speak(step.say[lang] || step.say.en);
     const started = Date.now();
-    const limit = aiOn ? 9000 : 5000;
     let last = null;
-    let tries = 0;
+    let unknown = 0;
+    let said = '';
+    const tell = (key) => {
+      status.textContent = t(key);
+      status.className = 'walk-status warn';
+      if (said !== key) { said = key; speak(t(key)); }
+    };
     await new Promise((r) => setTimeout(r, 1800));
-    while (mine === stepToken && Date.now() - started < limit) {
-      if (aiOn && tries < 4) {
-        const blob = await grab(video, 768, 0.7);
-        if (blob) {
-          tries += 1;
-          const result = await check(blob, step.key);
-          if (mine !== stepToken) return;
-          if (result.in_frame !== 'unknown' && result.in_frame !== 'pending') last = result;
-          if (result.problem) { problem.textContent = `${t('possible')} ${result.problem}`; problem.hidden = false; }
-          if (result.in_frame === 'yes') break;
-        }
-      } else {
-        await new Promise((r) => setTimeout(r, 600));
+    while (mine === stepToken) {
+      if (brightness(video) < DARK) {
+        tell('dark');
+        await new Promise((r) => setTimeout(r, 800));
+        continue;
       }
+      if (!aiOn || unknown >= 3) {
+        if (Date.now() - started >= 5000) break;
+        await new Promise((r) => setTimeout(r, 600));
+        continue;
+      }
+      const blob = await grab(video, 768, 0.7);
+      if (!blob) { await new Promise((r) => setTimeout(r, 600)); continue; }
+      const result = await check(blob, step.key);
+      if (mine !== stepToken) return;
+      if (result.in_frame === 'unknown') { unknown += 1; continue; }
+      if (result.in_frame === 'pending') { await new Promise((r) => setTimeout(r, 800)); continue; }
+      unknown = 0;
+      last = result;
+      if (result.problem) { problem.textContent = `${t('possible')} ${result.problem}`; problem.hidden = false; }
+      if (result.in_frame === 'yes') break;
+      tell(result.in_frame === 'no' ? 'notIt' : 'blurry');
+      await new Promise((r) => setTimeout(r, 700));
     }
     if (mine !== stepToken) return;
     status.textContent = t('got');
@@ -350,6 +413,7 @@
       meta: JSON.stringify({ ua: navigator.userAgent.slice(0, 200) }),
     });
     current = 0;
+    startFilm();
     runStep();
   };
   const needName = () => {

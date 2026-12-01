@@ -9,7 +9,7 @@ from .security import csrf_matches, random_token
 from .tenancy import ROLE_LABELS, at_least, is_platform, resolve_company
 
 
-WALK_POST = re.compile(r"^/pti/[A-Za-z0-9_-]+/walk/(start|check|frame|voice|finish)$")
+WALK_POST = re.compile(r"^/pti/[A-Za-z0-9_-]+/walk/(start|check|frame|voice|video|finish)$")
 
 
 def anon_csrf():
