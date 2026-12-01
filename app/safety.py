@@ -17,6 +17,7 @@ LOOKBACK_HOURS = 3
 BACKFILL_DAYS = 30
 ALERT_WITHIN_MINUTES = 90
 REPEAT_HOURS = 6
+VIDEO_WAIT_MINUTES = 30
 VIDEO_KINDS = {"harshTurn", "crash", "rollover", "rolloverProtection"}
 VIDEO_WITHIN_HOURS = 24
 VIDEOS_PER_RUN = 20
@@ -153,11 +154,12 @@ def message(event, company):
     return "\n".join(lines)
 
 
-def alert(company):
-    from .alert_group import chat_of
+def alert(company, videos=None):
+    from .alert_group import chat_of, office, office_video, safety_topic
+    videos = videos or {}
     every = bool(company.get("safety_all")) and bool(chat_of(company["id"]))
     fresh = rows(
-        """select e.*, t.unit_number, d.name as driver_name from safety_events e
+        """select e.*, t.unit_number, coalesce(d.name, initcap(e.raw->'driver'->>'name')) as driver_name from safety_events e
            left join trucks t on t.id = e.truck_id left join drivers d on d.id = e.driver_id
            where e.company_id = %s and e.alerted_at is null
              and (e.kind = any(%s) or (%s and e.kind not like 'speeding%%'))
@@ -165,16 +167,30 @@ def alert(company):
         (company["id"], list(INSTANT), every, ALERT_WITHIN_MINUTES),
     )
     sent = 0
+    now = datetime.now(timezone.utc)
     for event in fresh:
-        recent = one(
-            """select 1 from safety_events where company_id = %s and kind = %s and alerted_at is not null
-                 and truck_id is not distinct from %s and happened_at > %s""",
-            (company["id"], event["kind"], event["truck_id"], event["happened_at"] - timedelta(hours=REPEAT_HOURS)),
-        )
-        execute("update safety_events set alerted_at = now() where id = %s", (event["id"],))
-        if recent:
+        url = videos.get(event["external_id"])
+        waiting = every and not url and not event["kind"].startswith("speeding") and \
+            now - event["happened_at"] < timedelta(minutes=VIDEO_WAIT_MINUTES)
+        if waiting:
             continue
-        from .alert_group import office, safety_topic
+        if not every:
+            recent = one(
+                """select 1 from safety_events where company_id = %s and kind = %s and alerted_at is not null
+                     and truck_id is not distinct from %s and happened_at > %s""",
+                (company["id"], event["kind"], event["truck_id"], event["happened_at"] - timedelta(hours=REPEAT_HOURS)),
+            )
+            if recent:
+                execute("update safety_events set alerted_at = now() where id = %s", (event["id"],))
+                continue
+        video = download(url) if url and every else None
+        if video:
+            result = office_video(company["id"], safety_topic(event["kind"]), video, message(event, company))
+            if result and result.get("ok"):
+                execute("update safety_events set alerted_at = now(), video_sent_at = now() where id = %s", (event["id"],))
+                sent += 1
+                continue
+        execute("update safety_events set alerted_at = now() where id = %s", (event["id"],))
         office(company["id"], safety_topic(event["kind"]), message(event, company))
         sent += 1
     return sent
@@ -198,13 +214,14 @@ def download(url):
 
 
 def send_videos(company, videos):
-    from .alert_group import chat_of, office_video
+    from .alert_group import chat_of, office_video, safety_topic
     if not videos or not chat_of(company["id"]):
         return 0
     pending = rows(
         """select e.*, t.unit_number, coalesce(d.name, initcap(e.raw->'driver'->>'name')) as driver_name from safety_events e
            left join trucks t on t.id = e.truck_id left join drivers d on d.id = e.driver_id
            where e.company_id = %s and e.video_sent_at is null and e.external_id = any(%s)
+             and e.alerted_at > now() - interval '3 hours'
              and e.happened_at > now() - make_interval(hours => %s) order by e.happened_at limit %s""",
         (company["id"], list(videos), VIDEO_WITHIN_HOURS, VIDEOS_PER_RUN),
     )
@@ -213,7 +230,8 @@ def send_videos(company, videos):
         video = download(videos[event["external_id"]])
         if not video:
             continue
-        result = office_video(company["id"], "videos", video, message(event, company))
+        result = office_video(company["id"], "videos" if not company.get("safety_all") else safety_topic(event["kind"]),
+                              video, message(event, company))
         if result and result.get("ok"):
             execute("update safety_events set video_sent_at = now() where id = %s", (event["id"],))
             sent += 1
@@ -233,7 +251,7 @@ def run():
             events = pull_events(company["id"], client, since(company["id"], "event"), linked, videos,
                                  bool(company.get("safety_all")))
             speeding = pull_speeding(company["id"], client, since(company["id"], "speed"), linked)
-            result[company["name"]] = {"events": events, "speeding": speeding, "alerts": alert(company),
+            result[company["name"]] = {"events": events, "speeding": speeding, "alerts": alert(company, videos),
                                      "videos": send_videos(company, videos)}
         except SamsaraError as err:
             log.warning("safety pull failed for %s: %s", company["id"], err)

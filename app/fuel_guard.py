@@ -216,13 +216,10 @@ def notify(alert):
         sent = sum(bool(r.get("ok")) for r in office(alert["company_id"], "fuel", text))
         execute("update fuel_alerts set notified_at = now() where id = %s", (alert["id"],))
         return sent
+    from .reminders import company_chats
     sent = 0
-    for user in rows(
-        """select distinct u.telegram_chat_id from users u join memberships m on m.user_id = u.id
-           where m.company_id = %s and m.role = 'admin' and u.telegram_chat_id is not null and u.status = 'active'""",
-        (alert["company_id"],),
-    ):
-        sent += bool(send(user["telegram_chat_id"], text).get("ok"))
+    for chat in company_chats(alert["company_id"], admins_only=True):
+        sent += bool(send(chat, text).get("ok"))
     execute("update fuel_alerts set notified_at = now() where id = %s", (alert["id"],))
     return sent
 

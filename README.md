@@ -1059,3 +1059,11 @@ Each system (`learn.SYSTEMS`) has a hub at `/learn/system/<key>`: how it works, 
 urgency. Topic pages have a breadcrumb, reading time, a reading bar, the current section highlighted in the side list,
 and Mark as read.
 The manual PDF is served from `uploads/learn/Fleet_From_Scratch.pdf` at `/learn/fleet-from-scratch.pdf` (sign-in required; the file is not in git). Edit a file and restart `kaido.service` to see the change (topics are cached in memory).
+
+## Telegram groups (Dec 2026)
+- `TEST_GROUPS` (comma-separated chat ids) in `.env` limits every group message to those groups plus linked alerts groups. Empty means all groups.
+- The bot records every group it sees in `bot_groups` and links a group by its title when a Kaido admin adds it: unit number or driver name links a truck, a company name links that company's alerts group. Unlinked groups can be linked on Fuel -> Fuel assistant.
+- Companies with an alerts group (or `alerts_with`, sharing another company's group) never get office alerts in DMs.
+- Fuel cards show one stop at a time; Skip deletes it and sends the next. Pilot, Flying J and Love's first unless another stop is more than 5 cents cheaper; stations in states priced well above the median are avoided, and a fill-up card is sent before the truck crosses into one.
+- Load screenshots in a truck group are read by Claude and planned as a trip.
+- Safety events for `safety_all` companies are sent as the Samsara video with the event as caption.

@@ -21,7 +21,7 @@ AGE_PENALTY_PER_DAY = 0.004
 KEPT = 6
 AHEAD_DEGREES = 70
 NEAR_MILES = 12
-MIN_RADIUS = 25
+MIN_RADIUS = 50
 NUMBERS = ["1.", "2.", "3.", "4.", "5.", "6."]
 SKIP_REASONS = [
     ("busy", "Already fueling"),
@@ -38,6 +38,14 @@ GENERIC_NAMES = {"gas pumps", "fuel station", "gas station", "fuel", "diesel", "
                  "truck fuel", "fuel pumps", "truck stop", "travel center"}
 COMPASS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
 SAME_SPOT_MILES = 0.35
+PRIORITY_BRANDS = {"Pilot", "Flying J", "Love's"}
+PRIORITY_BONUS = 0.05
+EFS_BRANDS = {"Pilot", "Flying J", "Love's", "TA", "Petro"}
+EXPENSIVE_OVER_MEDIAN = 0.35
+EXPENSIVE_FALLBACK = {"CA", "WA", "OR", "PA", "NY", "NJ", "CT", "MD", "IL"}
+AHEAD_CHECK_MILES = (120, 220)
+PREFILL_PERCENT = 65
+TRACK_HOURS = 2
 
 TRUCK_SQL = """select t.*, d.name as driver_name, d.telegram_username, d.telegram_user_id,
                       c.fuel_alert_percent, c.fuel_search_miles, c.fuel_reserve_percent, c.fuel_default_mpg,
@@ -96,6 +104,71 @@ def range_of(truck, mpg):
     return int(usable * float(truck["tank_gallons"] or 200) * mpg)
 
 
+def expensive_states():
+    found = rows("""select state, avg_price from state_diesel_daily
+                    where day = (select max(day) from state_diesel_daily) and day > current_date - 7""")
+    if len(found) < 10:
+        return {state: 0.5 for state in EXPENSIVE_FALLBACK}
+    prices = sorted(float(r["avg_price"]) for r in found)
+    median = prices[len(prices) // 2]
+    return {r["state"]: round(float(r["avg_price"]) - median, 3) for r in found
+            if float(r["avg_price"]) - median >= EXPENSIVE_OVER_MEDIAN}
+
+
+def state_of(truck):
+    found = re.search(r",\s*([A-Z]{2})(?:,\s*\d{5})?\s*$", truck.get("location") or "")
+    return found.group(1) if found else None
+
+
+def travel_bearing(truck):
+    track = rows(
+        """select latitude, longitude from truck_positions where truck_id = %s and latitude is not null
+             and recorded_at > now() - make_interval(hours => %s) order by recorded_at""",
+        (truck["id"], TRACK_HOURS),
+    )
+    if len(track) >= 2 and truck.get("latitude") is not None:
+        first = track[0]
+        if fuel.haversine(first["latitude"], first["longitude"], truck["latitude"], truck["longitude"]) >= 15:
+            return fuel.bearing(first["latitude"], first["longitude"], truck["latitude"], truck["longitude"])
+    if truck.get("heading") is not None and float(truck.get("speed_mph") or 0) >= 10:
+        return float(truck["heading"])
+    return None
+
+
+def project(latitude, longitude, bearing_deg, miles):
+    import math
+    lat = math.radians(float(latitude))
+    lon = math.radians(float(longitude))
+    angle = math.radians(bearing_deg)
+    distance = miles / 3958.8
+    lat2 = math.asin(math.sin(lat) * math.cos(distance) + math.cos(lat) * math.sin(distance) * math.cos(angle))
+    lon2 = lon + math.atan2(math.sin(angle) * math.sin(distance) * math.cos(lat),
+                            math.cos(distance) - math.sin(lat) * math.sin(lat2))
+    return math.degrees(lat2), math.degrees(lon2)
+
+
+def state_near(latitude, longitude):
+    near = fuel.nearby_stations(latitude, longitude, 40)
+    states = [s["state"] for s in near if s.get("state")]
+    return max(set(states[:8]), key=states[:8].count) if states else None
+
+
+def expensive_ahead(truck):
+    heading = travel_bearing(truck)
+    if heading is None:
+        return None
+    pricey = expensive_states()
+    here = state_of(truck)
+    if here in pricey:
+        return None
+    for miles in AHEAD_CHECK_MILES:
+        lat, lon = project(truck["latitude"], truck["longitude"], heading, miles)
+        state = state_near(lat, lon)
+        if state and state in pricey and state != here:
+            return state
+    return None
+
+
 def suggestions(truck, prefs=None, limit=KEPT):
     prefs = prefs or prefs_for(truck)
     accepted = efs_network.allowed_ids(truck["company_id"])
@@ -104,14 +177,17 @@ def suggestions(truck, prefs=None, limit=KEPT):
     radius = min(int(truck["fuel_search_miles"] or 150), reach / fuel.ROAD_FACTOR) if reach is not None else int(truck["fuel_search_miles"] or 150)
     radius = max(radius, MIN_RADIUS)
     stations = fuel.nearby_stations(truck["latitude"], truck["longitude"], radius)
-    moving = truck.get("heading") is not None and float(truck.get("speed_mph") or 0) >= 10
+    heading = travel_bearing(truck)
+    moving = heading is not None
+    pricey = expensive_states()
+    here = state_of(truck)
     avoided_brands = set(prefs["brands_avoided"] or [])
     avoided_stations = set(prefs["stations_avoided"] or [])
     liked = set(prefs["brands_liked"] or []) | usual_brands(truck)
     needs = set(prefs["needs"] or [])
     picked = []
     for station in stations:
-        if station["id"] not in accepted:
+        if station["id"] not in accepted and station["brand"] not in EFS_BRANDS:
             continue
         if station["id"] in avoided_stations or (station["brand"] and station["brand"] in avoided_brands):
             continue
@@ -122,14 +198,14 @@ def suggestions(truck, prefs=None, limit=KEPT):
             continue
         ahead = True
         if moving and station["miles"] > NEAR_MILES:
-            ahead = fuel.angle_between(truck["heading"], fuel.bearing(
+            ahead = fuel.angle_between(heading, fuel.bearing(
                 truck["latitude"], truck["longitude"], station["latitude"], station["longitude"])) <= AHEAD_DEGREES
         if not ahead:
             continue
         station["road_miles"] = round(station["miles"] * fuel.ROAD_FACTOR)
         direction = fuel.bearing(truck["latitude"], truck["longitude"], station["latitude"], station["longitude"])
         station["compass"] = COMPASS[int((direction + 22.5) // 45) % 8]
-        station["behind"] = moving and station["miles"] > 1 and fuel.angle_between(truck["heading"], direction) > 100
+        station["behind"] = moving and station["miles"] > 1 and fuel.angle_between(heading, direction) > 100
         picked.append(station)
     prices = fuel.latest_prices(truck["company_id"], [s["id"] for s in picked])
     fresh_after = datetime.now(timezone.utc) - timedelta(days=fuel.PRICE_FRESH_DAYS)
@@ -150,6 +226,12 @@ def suggestions(truck, prefs=None, limit=KEPT):
             score += station["road_miles"] * 2 / mpg * float(price["net_ppu"]) / fill + 0.04
         if station["brand"] in liked:
             score -= 0.03
+        if station["brand"] in PRIORITY_BRANDS:
+            score -= PRIORITY_BONUS
+        if station["state"] in pricey and here not in pricey:
+            score += 1.0 + pricey[station["state"]]
+        elif station["state"] in pricey:
+            score += pricey[station["state"]]
         if needs and not all((station["amenities"] or {}).get(n) for n in needs):
             score += 0.05
         if not price and station["brand"] not in fuel.TRUCK_STOP_BRANDS:
@@ -158,6 +240,7 @@ def suggestions(truck, prefs=None, limit=KEPT):
             "station_id": station["id"], "name": display_name(station), "brand": station["brand"],
             "compass": station["compass"], "behind": station["behind"],
             "city": station["city"], "state": station["state"], "miles": station["road_miles"],
+            "address": station.get("address"),
             "latitude": float(station["latitude"]), "longitude": float(station["longitude"]),
             "net": float(price["net_ppu"]) if price else None,
             "retail": float(price["retail_ppu"]) if price and price["retail_ppu"] else None,
@@ -224,32 +307,46 @@ def option_lines(index, option):
     return [head, f"{price} · <a href=\"{fuel.maps_link(option)}\">Map</a>"]
 
 
-def card(truck, offer, options, page=0):
+def info_line(option):
+    amenities = option.get("amenities") or {}
+    have = [fuel.NEEDS[key] for key in ("parking", "showers", "scale", "def", "food", "repair") if amenities.get(key)]
+    return ", ".join(have)
+
+
+def card(truck, offer, options, index=0, before=None):
     pct = offer["fuel_percent"]
     top = f"<b>Fuel</b> · Unit {escape(fuel.unit_label(truck['unit_number']))}"
     if pct is not None:
         top += f" · Tank {float(pct):.0f}%"
     who = mention(truck)
     lines = [top + (f" {who}" if who else "")]
-    shown = options[page * SHOWN:(page + 1) * SHOWN]
-    if not shown:
-        lines.append("No priced truck stops in range. Fuel at the next big truck stop.")
-    for index, option in enumerate(shown):
-        lines += option_lines(page * SHOWN + index, option)
+    if before:
+        lines.append(f"Fill up before {escape(before)}.")
+    if index >= len(options):
+        lines.append("No more stops in range. Fuel at the next big truck stop.")
+        return "\n".join(lines)
+    option = options[index]
+    lines.append(f"<b>{escape(option['name'])}</b>")
+    where = ", ".join(p for p in [option.get("address"), option.get("city"), option.get("state")] if p)
+    if where:
+        lines.append(escape(where))
+    facts = [f"{option['miles']} mi"]
+    if option["net"] is not None:
+        facts.append(f"${option['net']:.2f}/gal")
+    facts.append(f"fill {option['fill']} gal")
+    lines.append(" · ".join(facts))
+    extra = info_line(option)
+    if extra:
+        lines.append(escape(extra))
+    lines.append(f"<a href=\"{fuel.maps_link(option)}\">Map</a>")
     return "\n".join(lines)
 
 
-def keyboard(offer_id, options, page=0):
-    shown = options[page * SHOWN:(page + 1) * SHOWN]
-    buttons = [[{"text": f"Take {NUMBERS[page * SHOWN + i]} {short(o)}", "callback_data": f"fa:{offer_id}:{page * SHOWN + i}"}]
-               for i, o in enumerate(shown)]
-    row = [{"text": "Skip", "callback_data": f"fs:{offer_id}"}]
-    if len(options) > (page + 1) * SHOWN:
-        row.append({"text": "More stops", "callback_data": f"fm:{offer_id}:{page + 1}"})
-    elif page:
-        row.append({"text": "First stops", "callback_data": f"fm:{offer_id}:0"})
-    buttons.append(row)
-    return {"inline_keyboard": buttons}
+def keyboard(offer_id, options, index=0):
+    if index >= len(options):
+        return {"inline_keyboard": []}
+    return {"inline_keyboard": [[{"text": "Going here", "callback_data": f"fa:{offer_id}:{index}"},
+                                 {"text": "Skip", "callback_data": f"fs:{offer_id}:{index}"}]]}
 
 
 def short(option):
@@ -266,9 +363,12 @@ def mention(truck):
     return ""
 
 
-def offer_for(truck, reason, deliver=True):
+def offer_for(truck, reason, deliver=True, before=None):
     prefs = prefs_for(truck)
     found = suggestions(truck, prefs)
+    if before:
+        for option in found["options"]:
+            option["before"] = before
     offer = insert(
         """insert into fuel_offers (company_id, truck_id, driver_id, reason, fuel_percent, range_miles,
              latitude, longitude, options, status)
@@ -285,7 +385,10 @@ def deliver_offer(offer, truck):
     if not truck.get("telegram_chat_id"):
         return False
     options = offer["options"] or []
-    result = send(truck["telegram_chat_id"], card(truck, offer, options), reply_markup=keyboard(offer["id"], options))
+    index = int(offer.get("shown") or 0)
+    before = options[0].get("before") if options else None
+    result = send(truck["telegram_chat_id"], card(truck, offer, options, index, before),
+                  reply_markup=keyboard(offer["id"], options, index))
     execute("update fuel_offers set chat_id = %s, message_id = %s, status = %s, created_at = now() where id = %s",
             (truck["telegram_chat_id"], result.get("message_id"), "sent" if result.get("ok") else "failed", offer["id"]))
     return bool(result.get("ok"))
@@ -313,6 +416,15 @@ def should_offer(truck, prefs):
     if last["fuel_percent"] is not None and pct > float(last["fuel_percent"]) + 15:
         return True
     return age > timedelta(hours=REPEAT_HOURS)
+
+
+def prefill_state(truck):
+    if truck["fuel_percent"] is None or float(truck["fuel_percent"]) > PREFILL_PERCENT:
+        return None
+    if one("""select 1 from fuel_offers where truck_id = %s and created_at > now() - make_interval(hours => %s)""",
+           (truck["id"], REPEAT_HOURS * 2)):
+        return None
+    return expensive_ahead(truck)
 
 
 def ready_trucks(force=False):
@@ -381,9 +493,16 @@ def run(force=False):
     sent = []
     for truck in ready_trucks(force):
         prefs = prefs_for(truck)
-        if should_offer(truck, prefs) and not trips.covers(truck):
-            deliver = bool(truck["telegram_chat_id"]) and (force or truck["fuel_assistant_enabled"])
+        if trips.covers(truck):
+            continue
+        deliver = bool(truck["telegram_chat_id"]) and (force or truck["fuel_assistant_enabled"])
+        if should_offer(truck, prefs):
             offer_id, ok = offer_for(truck, "low", deliver)
+            sent.append((truck["unit_number"], offer_id, ok))
+            continue
+        state = prefill_state(truck)
+        if state:
+            offer_id, ok = offer_for(truck, "low", deliver, before=state)
             sent.append((truck["unit_number"], offer_id, ok))
     execute("""update fuel_offers set status = 'expired' where status in ('sent', 'ready')
                and created_at < now() - make_interval(hours => %s)""", (EXPIRE_HOURS,))
@@ -479,14 +598,13 @@ def refuel_notices():
             planned, planned_stop = check_plan(trip, spot, station)
         lines = [f"<b>Fueled</b> · Unit {escape(fuel.unit_label(truck['unit_number']))}"]
         if station:
-            where = ", ".join(p for p in [station["city"], station["state"]] if p)
-            lines.append(escape(station["name"]) + (f", {escape(where)}" if where else ""))
-        lines.append(f"{float(low['fuel_percent']):.0f}% to {float(last['fuel_percent']):.0f}% · about {gallons} gal")
-        if station:
-            price = (brand_prices.website_prices(truck["company_id"], [station["id"]]).get(station["id"])
-                     or fuel.latest_prices(truck["company_id"], [station["id"]]).get(station["id"]))
-            if price:
-                lines[-1] += f" · about ${gallons * float(price['net_ppu']):,.0f}"
+            lines.append(escape(station["name"]))
+            where = ", ".join(p for p in [station.get("address"), station["city"], station["state"]] if p)
+            if where:
+                lines.append(escape(where))
+        else:
+            lines.append("Station not known")
+        lines.append(f"{float(low['fuel_percent']):.0f}% to {float(last['fuel_percent']):.0f}%")
         if planned is True:
             lines.append("Planned stop. Good.")
         elif planned is False and planned_stop:
@@ -534,20 +652,21 @@ def handle_callback(query):
         answer(query["id"], "This suggestion is no longer active.")
         return True
     options = offer["options"] or []
-    if kind == "fm":
-        page = int(parts[2]) if len(parts) > 2 else 0
-        edit(chat_id, message_id, card(truck, offer, options, page), reply_markup=keyboard(offer_id, options, page))
-        answer(query["id"])
-        return True
-    if kind == "fb":
-        edit(chat_id, message_id, card(truck, offer, options), reply_markup=keyboard(offer_id, options))
-        answer(query["id"])
-        return True
     if kind == "fs":
-        buttons = [[{"text": text, "callback_data": f"fr:{offer_id}:{code}"}] for code, text in SKIP_REASONS]
-        buttons.append([{"text": "Back to stops", "callback_data": f"fb:{offer_id}"}])
-        call("editMessageReplyMarkup", {"chat_id": chat_id, "message_id": message_id, "reply_markup": {"inline_keyboard": buttons}})
-        answer(query["id"], "Why skip? It helps Kaido pick better stops.")
+        index = int(parts[2]) if len(parts) > 2 else int(offer.get("shown") or 0)
+        skipped = options[index] if index < len(options) else None
+        if skipped and skipped.get("brand"):
+            learn(truck, "brand_skips", skipped["brand"])
+        call("deleteMessage", {"chat_id": chat_id, "message_id": message_id})
+        following = index + 1
+        execute("update fuel_offers set shown = %s, skip_reason = 'next', answered_by = %s, answered_at = now() where id = %s",
+                (following, user.get("id"), offer_id))
+        before = options[0].get("before") if options else None
+        result = send(chat_id, card(truck, offer, options, following, before), reply_markup=keyboard(offer_id, options, following))
+        if result.get("ok"):
+            execute("update fuel_offers set message_id = %s, status = %s where id = %s",
+                    (result.get("message_id"), "sent" if following < len(options) else "skipped", offer_id))
+        answer(query["id"])
         return True
     if kind == "fa":
         index = int(parts[2]) if len(parts) > 2 else 0
@@ -563,13 +682,16 @@ def handle_callback(query):
         if option.get("brand"):
             learn(truck, "accepted", option["brand"])
         who = escape(user.get("first_name") or user.get("username") or "Driver")
-        lines = [f"<b>Unit {escape(fuel.unit_label(truck['unit_number']))}</b> — {who} is going to:", ""]
-        lines += option_lines(index, option)
-        lines += ["", "Kaido will match the receipt when it comes in. Drive safe."]
+        lines = [f"<b>Unit {escape(fuel.unit_label(truck['unit_number']))}</b> · {who} is going to:",
+                 f"<b>{escape(option['name'])}</b>"]
+        where = ", ".join(p for p in [option.get("address"), option.get("city"), option.get("state")] if p)
+        if where:
+            lines.append(escape(where))
+        lines.append(f"<a href=\"{fuel.maps_link(option)}\">Map</a>")
         edit(chat_id, message_id, "\n".join(lines))
         call("sendVenue", {"chat_id": chat_id, "latitude": option["latitude"], "longitude": option["longitude"],
                            "title": option["name"][:60],
-                           "address": ", ".join(p for p in [option.get("city"), option.get("state")] if p) or "Fuel stop",
+                           "address": where or "Fuel stop",
                            "reply_to_message_id": message_id})
         answer(query["id"], "Saved. Tap the location to navigate.")
         return True

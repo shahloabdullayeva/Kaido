@@ -120,6 +120,10 @@ def finish(company_id, reminder_id, user_id):
 
 
 def company_chats(company_id, admins_only=False):
+    from .alert_group import chat_of, group_only
+    if group_only(company_id):
+        chat = chat_of(company_id)
+        return [chat] if chat else []
     clause = " and m.role = 'admin'" if admins_only else ""
     return [row["telegram_chat_id"] for row in rows(
         f"""select distinct u.telegram_chat_id from memberships m join users u on u.id = m.user_id

@@ -281,18 +281,23 @@ def cmd_followup(args):
 
 def handle_group_update(update, send):
     from app import pti_driver
+    from app import bot_groups
     member = update.get("my_chat_member")
     if member:
         status = (member.get("new_chat_member") or {}).get("status")
         chat = member.get("chat") or {}
+        sender = member.get("from") or {}
+        bot_groups.seen(chat, status, sender.get("id"))
         if status in ("left", "kicked") and chat.get("id"):
             pti_driver.forget_group(chat["id"])
             from app.db import execute
             execute("delete from alert_groups where chat_id = %s", (chat["id"],))
-        elif status == "administrator" and chat.get("is_forum"):
-            from app import alert_group
-            if alert_group.kaido_user(member.get("from") or {}) and not alert_group.chat_of_any(chat["id"]):
-                alert_group.handle(chat, member.get("from") or {})
+        elif status in ("member", "administrator"):
+            try:
+                bot_groups.auto_link(chat, sender)
+            except Exception:
+                from app.logs import get
+                get("telegram-bot").exception("auto link of %s failed", chat.get("id"))
         return True
     message = update.get("message") or {}
     chat = message.get("chat") or {}
@@ -300,7 +305,18 @@ def handle_group_update(update, send):
         return False
     if message.get("migrate_to_chat_id"):
         pti_driver.move_group(chat["id"], message["migrate_to_chat_id"])
+        bot_groups.moved(chat["id"], message["migrate_to_chat_id"])
         return True
+    bot_groups.seen(chat)
+    if message.get("new_chat_title"):
+        from app.db import execute
+        execute("update trucks set telegram_chat_title = %s where telegram_chat_id = %s", (message["new_chat_title"], chat["id"]))
+    if not bot_groups.linked(chat["id"]):
+        try:
+            bot_groups.auto_link(chat, message.get("from") or {})
+        except Exception:
+            from app.logs import get
+            get("telegram-bot").exception("auto link of %s failed", chat.get("id"))
     parts = (message.get("text") or "").split()
     command = parts[0].split("@")[0] if parts else ""
     if command == "/alerts":

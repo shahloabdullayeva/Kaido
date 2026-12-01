@@ -69,8 +69,18 @@ def safety_topic(kind):
 
 
 def chat_of(company_id):
-    row = one("select chat_id from alert_groups where company_id = %s", (company_id,))
+    row = one(
+        """select g.chat_id from companies c join alert_groups g on g.company_id = coalesce(
+             (select company_id from alert_groups where company_id = c.id), c.alerts_with)
+           where c.id = %s""",
+        (company_id,),
+    )
     return row["chat_id"] if row else None
+
+
+def group_only(company_id):
+    row = one("select alerts_group, alerts_with from companies where id = %s", (company_id,))
+    return bool(row and (row["alerts_group"] or row["alerts_with"]))
 
 
 def chat_of_any(chat_id):
@@ -120,6 +130,9 @@ def deliver(chat_id, text, png=None, video=None, **extra):
 
 
 def post(chat_id, topic, text, png=None, video=None):
+    from .bot_groups import is_forum
+    if not is_forum(chat_id):
+        return deliver(chat_id, text, png, video)
     for fresh in (False, True):
         thread = thread_of(chat_id, topic, fresh)
         if not thread:
@@ -182,19 +195,19 @@ def handle(chat, sender, reply_to=None):
     if not user:
         send(chat["id"], "Only a Kaido admin with Telegram linked can do this.", reply_to_message_id=reply_to)
         return
-    if not chat.get("is_forum"):
-        send(chat["id"], "Turn on Topics in the group settings first, then send /alerts again.", reply_to_message_id=reply_to)
-        return
+    from .bot_groups import seen
+    seen(chat)
     companies = link(chat, user)
     if not companies:
         send(chat["id"], "No company of yours is set to use an alerts group.", reply_to_message_id=reply_to)
         return
-    made = ensure_topics(chat["id"])
-    if made == 0 and not one("select 1 from alert_topics where chat_id = %s", (chat["id"],)):
-        send(chat["id"], "Could not create topics. Give the bot the \"Manage topics\" admin right and send /alerts again.")
-        return
+    if chat.get("is_forum"):
+        made = ensure_topics(chat["id"])
+        if made == 0 and not one("select 1 from alert_topics where chat_id = %s", (chat["id"],)):
+            send(chat["id"], "Could not create topics. Give the bot the \"Manage topics\" admin right and send /alerts again.")
+            return
     names = ", ".join(escape(c["name"]) for c in companies)
-    send(chat["id"], f"Alerts for {names} now come here, one topic per issue. Sending past alerts now, oldest first.")
+    send(chat["id"], f"Alerts for {names} now come here. Sending past alerts now, oldest first.")
     subprocess.Popen([sys.executable, str(ROOT / "manage.py"), "alerts-history", "--chat", str(chat["id"])],
                      cwd=str(ROOT), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
 

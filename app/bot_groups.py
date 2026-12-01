@@ -1,0 +1,160 @@
+import re
+from html import escape
+
+from .db import execute, one, rows
+from .logs import get
+from .telegram import send
+
+log = get("bot-groups")
+
+LIVE = ("member", "administrator", "creator", "restricted")
+
+
+def seen(chat, status=None, added_by=None):
+    if not chat.get("id") or chat.get("type") not in ("group", "supergroup"):
+        return
+    execute(
+        """insert into bot_groups (chat_id, title, kind, is_forum, status, added_by)
+           values (%s, %s, %s, %s, coalesce(%s, 'member'), %s)
+           on conflict (chat_id) do update set title = coalesce(excluded.title, bot_groups.title),
+             kind = excluded.kind, is_forum = excluded.is_forum,
+             status = coalesce(%s, bot_groups.status), added_by = coalesce(excluded.added_by, bot_groups.added_by),
+             seen_at = now()""",
+        (chat["id"], chat.get("title"), chat.get("type"), bool(chat.get("is_forum")), status, added_by, status),
+    )
+
+
+def moved(old_id, new_id):
+    execute("update bot_groups set chat_id = %s where chat_id = %s and not exists (select 1 from bot_groups where chat_id = %s)",
+            (new_id, old_id, new_id))
+    execute("update alert_groups set chat_id = %s where chat_id = %s", (new_id, old_id))
+
+
+def is_forum(chat_id):
+    row = one("select is_forum from bot_groups where chat_id = %s", (chat_id,))
+    return True if row is None else bool(row["is_forum"])
+
+
+def linked(chat_id):
+    return bool(one("select 1 from trucks where telegram_chat_id = %s", (chat_id,))
+                or one("select 1 from alert_groups where chat_id = %s", (chat_id,)))
+
+
+def words(text):
+    return re.sub(r"[^a-z0-9]+", " ", (text or "").lower()).split()
+
+
+def unit_key(value):
+    return "".join(ch for ch in (value or "").split(" ")[0].lower() if ch.isalnum()).lstrip("0")
+
+
+def admin_companies(user_id):
+    return rows(
+        """select c.* from companies c where c.status = 'active' and (
+             exists (select 1 from memberships m where m.company_id = c.id and m.user_id = %s and m.role = 'admin')
+             or exists (select 1 from users u where u.id = %s and u.platform_role is not null))
+           order by c.id""",
+        (user_id, user_id),
+    )
+
+
+def truck_matches(title, company_ids):
+    tokens = words(title)
+    keys = {t.lstrip("0") for t in tokens if any(ch.isdigit() for ch in t) and len(t.lstrip("0")) >= 2}
+    trucks = rows(
+        """select t.id, t.unit_number, t.company_id, t.telegram_chat_id, c.name as company_name, d.name as driver_name,
+                  exists (select 1 from vehicle_links v where v.truck_id = t.id and v.provider = 'samsara') as samsara
+           from trucks t join companies c on c.id = t.company_id left join drivers d on d.id = t.driver_id
+           where t.company_id = any(%s) and t.status <> 'sold' and coalesce(t.is_outside, false) = false""",
+        (company_ids,),
+    )
+    found = [t for t in trucks if keys and unit_key(t["unit_number"]) in keys]
+    if not found:
+        names = set(tokens)
+        found = [t for t in trucks if t["driver_name"] and len(words(t["driver_name"])) >= 2
+                 and all(part in names for part in words(t["driver_name"])[:2])]
+    if len(found) > 1:
+        on_samsara = [t for t in found if t["samsara"]]
+        found = on_samsara or found
+    return found
+
+
+def company_named(title, companies):
+    tokens = set(words(title))
+    hits = []
+    for company in companies:
+        if not company["alerts_group"]:
+            continue
+        name = [w for w in words(company["name"]) if w not in ("llc", "inc", "transportation", "logistics", "trucking", "transport")]
+        if name and len(name[0]) >= 3 and name[0] in tokens:
+            hits.append(company)
+    return hits
+
+
+def samsara_line(truck_id):
+    truck = one("select fuel_percent, location, located_at from trucks where id = %s", (truck_id,))
+    if not truck or truck["located_at"] is None:
+        return "Samsara: no position yet."
+    parts = []
+    if truck["fuel_percent"] is not None:
+        parts.append(f"tank {float(truck['fuel_percent']):.0f}%")
+    if truck["location"]:
+        parts.append(truck["location"][:60])
+    return "Samsara: " + ", ".join(parts) if parts else "Samsara: reporting."
+
+
+def connect_truck(chat, truck, announce=True):
+    execute("""update trucks set telegram_chat_id = %s, telegram_chat_title = %s, telegram_link_code = null, updated_at = now()
+               where id = %s""", (chat["id"], chat.get("title"), truck["id"]))
+    if announce:
+        from .fuel import unit_label
+        send(chat["id"], f"Connected to Unit {escape(unit_label(truck['unit_number']))} ({escape(truck['company_name'])}).\n"
+                         f"{escape(samsara_line(truck['id']))}\nDriver: send /unit once.")
+    log.info("group %s linked to truck %s", chat["id"], truck["id"])
+    return truck
+
+
+def connect_alerts(chat, companies, user_id):
+    for company in companies:
+        execute("""insert into alert_groups (company_id, chat_id, linked_by) values (%s, %s, %s)
+                   on conflict (company_id) do update set chat_id = excluded.chat_id, linked_by = excluded.linked_by,
+                     linked_at = now()""", (company["id"], chat["id"], user_id))
+    from .alert_group import ensure_topics
+    if chat.get("is_forum"):
+        ensure_topics(chat["id"])
+    names = ", ".join(escape(c["name"]) for c in companies)
+    send(chat["id"], f"Alerts for {names} now come here.")
+    log.info("group %s linked as alerts for %s", chat["id"], [c["id"] for c in companies])
+    return companies
+
+
+def auto_link(chat, sender):
+    if not chat.get("id") or linked(chat["id"]):
+        return None
+    from .alert_group import kaido_user
+    user = kaido_user(sender or {})
+    if not user:
+        return None
+    companies = admin_companies(user["id"])
+    if not companies:
+        return None
+    trucks = truck_matches(chat.get("title"), [c["id"] for c in companies])
+    free = [t for t in trucks if not t["telegram_chat_id"]]
+    if len(trucks) == 1 and (free or trucks[0]["telegram_chat_id"] == chat["id"]):
+        return connect_truck(chat, trucks[0])
+    if len(free) == 1:
+        return connect_truck(chat, free[0])
+    named = company_named(chat.get("title"), companies)
+    if named and not trucks:
+        return connect_alerts(chat, named, user["id"])
+    return None
+
+
+def unlinked():
+    return rows(
+        """select b.* from bot_groups b where b.status = any(%s)
+             and not exists (select 1 from trucks t where t.telegram_chat_id = b.chat_id)
+             and not exists (select 1 from alert_groups g where g.chat_id = b.chat_id)
+           order by b.seen_at desc""",
+        (list(LIVE),),
+    )

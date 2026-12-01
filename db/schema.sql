@@ -1915,3 +1915,16 @@ begin
 end $$;
 
 alter table pti_links alter column driver_name drop not null;
+
+create table if not exists bot_groups (
+  chat_id     bigint primary key,
+  title       text,
+  kind        text,
+  is_forum    boolean not null default false,
+  status      text not null default 'member',
+  added_by    bigint,
+  first_seen  timestamptz not null default now(),
+  seen_at     timestamptz not null default now()
+);
+alter table companies add column if not exists alerts_with integer references companies(id) on delete set null;
+alter table fuel_offers add column if not exists shown integer not null default 0;

@@ -787,12 +787,8 @@ def handle_callback(query):
 def notify_office(trip, truck, what):
     text = (f"<b>Trip plan{' — Load ' + escape(trip['load_number']) if trip['load_number'] else ''}</b>\n"
             f"Unit {escape(fuel.unit_label(truck['unit_number']))} {escape(what)}.")
-    for user in rows(
-        """select distinct u.telegram_chat_id from users u join memberships m on m.user_id = u.id
-           where m.company_id = %s and m.role = 'admin' and u.telegram_chat_id is not null and u.status = 'active'""",
-        (trip["company_id"],),
-    ):
-        send(user["telegram_chat_id"], text)
+    from .alert_group import office
+    office(trip["company_id"], "fuel", text, admins_only=True)
 
 
 NEXT_STOP_MILES = 80
@@ -1041,8 +1037,114 @@ def stop_callback(query, parts, trip, truck, chat_id, message_id, who):
 GROUP_REPEAT_DAYS = 3
 
 
+SCREEN_SYSTEM = (
+    "You read screenshots of trucking load confirmations and dispatch apps. Return the load number, the rate in dollars, "
+    "and every stop in order: pickup or delivery, the facility name, the full street address with city, state and zip, "
+    "and the appointment window. Write each window as 'YYYY-MM-DD HH:MM' or 'YYYY-MM-DD HH:MM - YYYY-MM-DD HH:MM'. "
+    "Leave out anything the picture does not show. If the picture is not a load, return no stops."
+)
+
+
+def image_of(message):
+    photos = message.get("photo") or []
+    if photos:
+        return max(photos, key=lambda p: p.get("file_size") or 0)["file_id"], "image/jpeg"
+    document = message.get("document") or {}
+    if (document.get("mime_type") or "").startswith("image/"):
+        return document["file_id"], document["mime_type"]
+    return None, None
+
+
+def read_screenshot(file_id, media_type):
+    import base64
+    from pydantic import BaseModel
+    from . import advisor
+    if not advisor.available() or advisor.over_budget():
+        return None
+    found = call("getFile", {"file_id": file_id})
+    path = (found.get("result") or {}).get("file_path")
+    if not path:
+        return None
+    picture = requests.get(f"https://api.telegram.org/file/bot{config.TELEGRAM_BOT_TOKEN}/{path}", timeout=60)
+    if not picture.ok or len(picture.content) > 8 * 1024 * 1024:
+        return None
+    from io import BytesIO
+    from PIL import Image
+    image = Image.open(BytesIO(picture.content))
+    image.thumbnail((1800, 1800))
+    out = BytesIO()
+    image.convert("RGB").save(out, "JPEG", quality=85)
+
+    class Stop(BaseModel):
+        kind: str
+        name: str
+        address: str
+        window: str
+
+    class Load(BaseModel):
+        load_number: str
+        rate: float
+        stops: list[Stop]
+
+    import anthropic
+    response = anthropic.Anthropic(api_key=config.ANTHROPIC_API_KEY).messages.parse(
+        model=config.AI_PHOTO_MODEL, max_tokens=1500, system=SCREEN_SYSTEM, output_config={"effort": "low"},
+        messages=[{"role": "user", "content": [
+            {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
+                                         "data": base64.standard_b64encode(out.getvalue()).decode()}},
+            {"type": "text", "text": "Read this load."}]}],
+        output_format=Load,
+    )
+    advisor._remember(response.usage, config.AI_PHOTO_MODEL)
+    parsed = response.parsed_output
+    if not parsed:
+        return None
+    load = {"load_number": parsed.load_number or None, "rate": parsed.rate or None, "stops": []}
+    for stop in parsed.stops:
+        start, end = parse_window(stop.window or "")
+        load["stops"].append({"kind": "pickup" if stop.kind.lower().startswith("p") else "delivery",
+                              "name": stop.name or None, "address": stop.address or None,
+                              "window_type": "APPT" if start else None, "window_start": start, "window_end": end})
+    text = "\n".join([f"Load {load['load_number'] or ''}"] +
+                     [f"{'PU' if s['kind'] == 'pickup' else 'DEL'}: {s['name'] or ''}\n{s['address'] or ''}" for s in load["stops"]])
+    return load, text
+
+
+def from_screenshot(truck, file_id, media_type):
+    try:
+        found = read_screenshot(file_id, media_type)
+    except Exception:
+        log.exception("screenshot for truck %s not read", truck["id"])
+        return
+    if not found:
+        return
+    load, text = found
+    if not is_load_post(load):
+        log.info("screenshot for truck %s is not a load", truck["id"])
+        return
+    if load["load_number"] and one(
+        """select id from trips where truck_id = %s and load_number = %s and status <> 'cancelled'
+             and created_at > now() - make_interval(days => %s)""",
+        (truck["id"], load["load_number"], GROUP_REPEAT_DAYS),
+    ):
+        return
+    plan_from_group(truck, load, text)
+
+
 def from_group_post(chat_id, message):
     text = (message.get("text") or message.get("caption") or "").strip()
+    file_id, media_type = image_of(message)
+    if file_id:
+        from .pti_driver import group_trucks
+        linked = group_trucks(chat_id)
+        if len(linked) != 1:
+            return None
+        truck = load_truck(linked[0]["id"])
+        company = one("select trips_from_group from companies where id = %s", (truck["company_id"],))
+        if not company or not company["trips_from_group"] or truck["latitude"] is None:
+            return None
+        threading.Thread(target=from_screenshot, args=(truck, file_id, media_type), daemon=True).start()
+        return True
     if len(text) < 20:
         return None
     load = parse_load(text[:8000])

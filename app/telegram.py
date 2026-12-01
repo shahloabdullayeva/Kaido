@@ -17,9 +17,19 @@ def enabled():
     return bool(config.TELEGRAM_BOT_TOKEN)
 
 
+def held(chat_id):
+    if not config.TEST_GROUPS or not chat_id or int(chat_id) > 0 or int(chat_id) in config.TEST_GROUPS:
+        return False
+    from .db import one
+    return not one("select 1 from alert_groups where chat_id = %s", (int(chat_id),))
+
+
 def send(chat_id, text, **extra):
     if not chat_id:
         return {"ok": False, "reason": "no_chat_id"}
+    if held(chat_id):
+        log.info("held message to %s (test groups only)", chat_id)
+        return {"ok": False, "reason": "held"}
     if not enabled():
         flat = text.replace("\n", " | ")
         print(f"[telegram:disabled] to {chat_id}: {flat}")
@@ -67,6 +77,9 @@ def call(method, payload=None, files=None):
     if not enabled():
         print(f"[telegram:disabled] {method}")
         return {"ok": False, "reason": "no_token"}
+    if method.startswith("send") and held((payload or {}).get("chat_id")):
+        log.info("held %s to %s (test groups only)", method, (payload or {}).get("chat_id"))
+        return {"ok": False, "reason": "held"}
     try:
         url = f"{API}/bot{config.TELEGRAM_BOT_TOKEN}/{method}"
         if files:

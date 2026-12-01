@@ -663,8 +663,43 @@ def settings():
         (g.company["id"],),
     )
     company = one("select * from companies where id = %s", (g.company["id"],))
+    from .. import bot_groups
+    groups = bot_groups.unlinked() if g.user.get("platform_role") else []
+    units = rows("""select id, unit_number from trucks where company_id = %s and status <> 'sold'
+                    and telegram_chat_id is null order by lower(unit_number)""", (g.company["id"],))
     return render_template("fuel/settings.html", title="Fuel assistant", active="/fuel", company=company, prefs=prefs,
-                           weekdays=list(enumerate(WEEKDAY_NAMES, start=1)), trucks=connected_trucks(), needs=fuel.NEEDS)
+                           weekdays=list(enumerate(WEEKDAY_NAMES, start=1)), trucks=connected_trucks(), needs=fuel.NEEDS,
+                           groups=groups, units=units)
+
+
+@bp.post("/fuel/groups/link")
+@login_required
+@role_required("admin")
+def link_group():
+    from .. import bot_groups
+    if not g.user.get("platform_role"):
+        return redirect("/fuel/settings")
+    chat_id = forms.integer(request.form.get("chat_id"))
+    group = one("select * from bot_groups where chat_id = %s", (chat_id,)) if chat_id else None
+    if not group:
+        flash("Group not found.", "error")
+        return redirect("/fuel/settings")
+    chat = {"id": group["chat_id"], "title": group["title"], "is_forum": group["is_forum"]}
+    target = request.form.get("target") or ""
+    if target == "alerts":
+        company = one("select * from companies where id = %s", (g.company["id"],))
+        bot_groups.connect_alerts(chat, [company], g.user["id"])
+        flash(f"{group['title']} is now the alerts group.", "ok")
+    else:
+        truck = one("""select t.*, c.name as company_name from trucks t join companies c on c.id = t.company_id
+                       where t.id = %s and t.company_id = %s""", (forms.integer(target), g.company["id"]))
+        if not truck:
+            flash("Pick a unit.", "error")
+            return redirect("/fuel/settings")
+        bot_groups.connect_truck(chat, truck)
+        flash(f"{group['title']} linked to Unit {fuel.unit_label(truck['unit_number'])}.", "ok")
+    audit("telegram_group_linked", "bot_groups", chat_id, {"target": target})
+    return redirect("/fuel/settings")
 
 
 def connected_trucks():

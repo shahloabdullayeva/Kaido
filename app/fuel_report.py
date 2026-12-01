@@ -470,6 +470,9 @@ def send_driver(truck, force=False, start_day=None):
 
 
 def managers(company_id):
+    from .alert_group import group_only
+    if group_only(company_id):
+        return []
     return rows(
         """select distinct u.id, u.telegram_chat_id from users u join memberships m on m.user_id = u.id
            where m.company_id = %s and m.role = 'admin' and u.telegram_chat_id is not null
