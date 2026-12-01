@@ -1,3 +1,4 @@
+import time
 import re
 from html import escape
 
@@ -30,9 +31,28 @@ def moved(old_id, new_id):
     execute("update alert_groups set chat_id = %s where chat_id = %s", (new_id, old_id))
 
 
+CHECKED = {}
+
+
 def is_forum(chat_id):
     row = one("select is_forum from bot_groups where chat_id = %s", (chat_id,))
-    return True if row is None else bool(row["is_forum"])
+    if row is None:
+        return True
+    if row["is_forum"]:
+        return True
+    now = time.monotonic()
+    if now - CHECKED.get(chat_id, -600) < 600:
+        return False
+    CHECKED[chat_id] = now
+    from .telegram import call
+    chat = call("getChat", {"chat_id": chat_id}).get("result") or {}
+    if not chat.get("is_forum"):
+        return False
+    execute("update bot_groups set is_forum = true where chat_id = %s", (chat_id,))
+    from . import alert_group
+    if alert_group.chat_of_any(chat_id):
+        alert_group.ensure_topics(chat_id)
+    return True
 
 
 def linked(chat_id):

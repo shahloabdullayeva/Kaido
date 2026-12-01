@@ -405,6 +405,9 @@ def deliver_offer(offer, truck):
         return False
     options = offer["options"] or []
     index = int(offer.get("shown") or 0)
+    if index >= len(options):
+        execute("update fuel_offers set status = 'expired' where id = %s", (offer["id"],))
+        return False
     result, pin_id = post_stop(truck["telegram_chat_id"], truck, offer, options, index)
     execute("""update fuel_offers set chat_id = %s, message_id = %s, pin_message_id = %s, status = %s, created_at = now()
                where id = %s""",
@@ -683,6 +686,10 @@ def handle_callback(query):
         execute("""update fuel_offers set shown = %s, pin_message_id = null, skip_reason = 'next', answered_by = %s,
                      answered_at = now() where id = %s""",
                 (following, user.get("id"), offer_id))
+        if following >= len(options):
+            execute("update fuel_offers set status = 'skipped' where id = %s", (offer_id,))
+            answer(query["id"])
+            return True
         result, pin_id = post_stop(chat_id, truck, offer, options, following)
         if result.get("ok"):
             execute("update fuel_offers set message_id = %s, pin_message_id = %s, status = %s where id = %s",
