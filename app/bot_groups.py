@@ -11,11 +11,18 @@ log = get("bot-groups")
 LIVE = ("member", "administrator", "creator", "restricted")
 
 
-FUEL_ONLY_UNITS = {"8433"}
+FUEL_ONLY_UNITS = {"8433": 161, "9433": 161}
+
+
+def fuel_only_truck(title):
+    for number in re.findall(r"\d+", title or ""):
+        if number in FUEL_ONLY_UNITS:
+            return FUEL_ONLY_UNITS[number]
+    return None
 
 
 def fuel_only_title(title):
-    return bool(set(re.findall(r"\d+", title or "")) & FUEL_ONLY_UNITS)
+    return fuel_only_truck(title) is not None
 
 
 def seen(chat, status=None, added_by=None):
@@ -166,6 +173,11 @@ def auto_link(chat, sender):
     companies = admin_companies(user["id"])
     if not companies:
         return None
+    pinned = fuel_only_truck(chat.get("title"))
+    if pinned:
+        truck = one("select * from trucks where id = %s and telegram_chat_id is null", (pinned,))
+        if truck and truck["company_id"] in [c["id"] for c in companies]:
+            return connect_truck(chat, truck, announce=False)
     trucks = truck_matches(chat.get("title"), [c["id"] for c in companies])
     free = [t for t in trucks if not t["telegram_chat_id"]]
     if len(trucks) == 1 and (free or trucks[0]["telegram_chat_id"] == chat["id"]):
