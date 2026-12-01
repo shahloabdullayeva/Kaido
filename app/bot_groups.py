@@ -2,6 +2,7 @@ import time
 import re
 from html import escape
 
+from .config import config
 from .db import execute, one, rows
 from .logs import get
 from .telegram import send
@@ -38,9 +39,10 @@ def seen(chat, status=None, added_by=None):
            on conflict (chat_id) do update set title = coalesce(excluded.title, bot_groups.title),
              kind = excluded.kind, is_forum = excluded.is_forum,
              status = coalesce(%s, bot_groups.status), added_by = coalesce(excluded.added_by, bot_groups.added_by),
-             muted = bot_groups.muted or excluded.muted, seen_at = now()""",
+             muted = bot_groups.muted or %s, seen_at = now()""",
         (chat["id"], chat.get("title"), chat.get("type"), bool(chat.get("is_forum")), status, added_by,
-         fuel_only_title(chat.get("title")), owner_title(chat.get("title")), status),
+         fuel_only_title(chat.get("title")), owner_title(chat.get("title")) or config.MUTE_NEW_GROUPS, status,
+         owner_title(chat.get("title"))),
     )
 
 

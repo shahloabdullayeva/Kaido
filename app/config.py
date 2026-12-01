@@ -40,6 +40,7 @@ class Config:
     TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "")
     TELEGRAM_BOT_USERNAME = os.environ.get("TELEGRAM_BOT_USERNAME", "kaidofleet_bot")
     FUEL_AUTOSEND = os.environ.get("FUEL_AUTOSEND", "") == "1"
+    MUTE_NEW_GROUPS = os.environ.get("MUTE_NEW_GROUPS", "") == "1"
     TEST_GROUPS = {int(x) for x in os.environ.get("TEST_GROUPS", "").replace(" ", "").split(",") if x}
     AI_PHOTO_MODEL = os.environ.get("AI_PHOTO_MODEL", "claude-sonnet-5-5")
     CODE_TTL_MINUTES = _int("CODE_TTL_MINUTES", 10)
