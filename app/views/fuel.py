@@ -454,7 +454,7 @@ def offers_log():
             left join fuel_stations s on s.id = o.chosen_station_id
             left join fuel_transactions f on f.id = o.transaction_id
             left join fuel_stations fs on fs.id = f.station_id
-            where o.company_id = %s{clause} order by o.created_at desc limit 200""",
+            where o.company_id = %s and o.message_id is not null{clause} order by o.created_at desc limit 200""",
         tuple(params),
     )
     live = live_map = truck = None
