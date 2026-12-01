@@ -1062,6 +1062,8 @@ The manual PDF is served from `uploads/learn/Fleet_From_Scratch.pdf` at `/learn/
 
 ## Telegram groups (Dec 2026)
 - `TEST_GROUPS` (comma-separated chat ids) in `.env` limits every group message to those groups plus linked alerts groups. Empty means all groups.
+- `FUEL_AUTOSEND=1` lets low-fuel cards, Skip/Going here and Fueled notes reach every linked truck group while TEST_GROUPS holds the rest.
+- Stops a driver skipped are not offered to that truck again until its next detected refuel. `trucks.fuel_hold_percent` pauses suggestions for one truck until its tank rises 15 points above that value.
 - The bot records every group it sees in `bot_groups` and links a group by its title when a Kaido admin adds it: unit number or driver name links a truck, a company name links that company's alerts group. Unlinked groups can be linked on Fuel -> Fuel assistant.
 - Companies with an alerts group (or `alerts_with`, sharing another company's group) never get office alerts in DMs.
 - Fuel cards show one stop at a time as a location pin plus a card with the address, price, fill and amenities; Skip deletes both and sends the next. Nothing is sent when no supported stop is in range. Groups marked fuel-only get fuel messages and nothing else. Fuel -> Fuel assistant lists every Telegram group the bot is in. Cards go only while the engine is running. One company can hold several Samsara accounts. Trucks can be Archived (hidden like Sold, listed under the Archived status filter). Pilot, Flying J and Love's first unless another stop is more than 5 cents cheaper; stations in states priced well above the median are avoided, and a fill-up card is sent before the truck crosses into one.

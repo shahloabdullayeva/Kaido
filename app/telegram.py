@@ -34,6 +34,8 @@ def held(chat_id):
         return True
     if not config.TEST_GROUPS or int(chat_id) in config.TEST_GROUPS:
         return False
+    if FUEL.get() and config.FUEL_AUTOSEND:
+        return False
     from .db import one
     if FUEL.get() and one("""select 1 from fuel_offers where chat_id = %s and message_id is not null
                               and created_at > now() - interval '12 hours'""", (int(chat_id),)):

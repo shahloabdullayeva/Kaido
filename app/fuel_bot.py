@@ -212,8 +212,28 @@ def expensive_ahead(truck):
     return None
 
 
+def skipped_stations(truck):
+    last = one("select max(started_at) at from fuel_refuels where truck_id = %s", (truck["id"],))
+    since = (last or {}).get("at") or datetime.now(timezone.utc) - timedelta(hours=24)
+    since = max(since, datetime.now(timezone.utc) - timedelta(days=3))
+    skipped = set()
+    for offer in rows("""select options, shown, status, skip_reason, chosen_station_id from fuel_offers
+                         where truck_id = %s and message_id is not null and created_at > %s""", (truck["id"], since)):
+        options = offer["options"] or []
+        upto = int(offer["shown"] or 0)
+        if offer["status"] == "skipped" and offer["skip_reason"] not in (None, "next"):
+            upto = max(upto, 1)
+        if offer["status"] == "skipped" and offer["skip_reason"] == "next":
+            upto = len(options)
+        for option in options[:upto]:
+            if option.get("station_id") != offer["chosen_station_id"]:
+                skipped.add(option.get("station_id"))
+    return skipped
+
+
 def suggestions(truck, prefs=None, limit=KEPT):
     prefs = prefs or prefs_for(truck)
+    skipped = skipped_stations(truck)
     accepted = efs_network.allowed_ids(truck["company_id"])
     mpg = mpg_of(truck)
     reach = range_of(truck, mpg)
@@ -231,6 +251,8 @@ def suggestions(truck, prefs=None, limit=KEPT):
     picked = []
     for station in stations:
         if station["id"] not in accepted and station["brand"] not in EFS_BRANDS:
+            continue
+        if station["id"] in skipped:
             continue
         if station["id"] in avoided_stations or (station["brand"] and station["brand"] in avoided_brands):
             continue
@@ -458,6 +480,16 @@ def deliver_offer(offer, truck):
     return bool(result.get("ok"))
 
 
+def on_hold(truck):
+    hold = truck.get("fuel_hold_percent")
+    if hold is None:
+        return False
+    if truck["fuel_percent"] is not None and float(truck["fuel_percent"]) >= float(hold) + REFUEL_RISE:
+        execute("update trucks set fuel_hold_percent = null where id = %s", (truck["id"],))
+        return False
+    return True
+
+
 def should_offer(truck, prefs):
     if truck["fuel_percent"] is None:
         return False
@@ -565,12 +597,13 @@ def run(force=False):
     sent = []
     for truck in ready_trucks(force):
         prefs = prefs_for(truck)
-        if trips.covers(truck):
+        if trips.covers(truck) or on_hold(truck):
             continue
         if not force and not running(truck):
             continue
         deliver = bool(truck["telegram_chat_id"]) and (force or truck["fuel_assistant_enabled"])
-        if deliver and tg.config.TEST_GROUPS and int(truck["telegram_chat_id"]) not in tg.config.TEST_GROUPS:
+        if (deliver and tg.config.TEST_GROUPS and not tg.config.FUEL_AUTOSEND
+                and int(truck["telegram_chat_id"]) not in tg.config.TEST_GROUPS):
             deliver = False
         if should_offer(truck, prefs):
             offer_id, ok = offer_for(truck, "low", deliver)

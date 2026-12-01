@@ -1940,3 +1940,4 @@ do $$ begin
   end if;
 end $$;
 alter table vehicle_links add column if not exists ignored boolean not null default false;
+alter table trucks add column if not exists fuel_hold_percent numeric(5,1);
