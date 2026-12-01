@@ -37,7 +37,7 @@
     {% for frame in walk.frames %}
     <figure class="walk-frame {{ 'bad' if frame.finding and frame.finding.verdict in ('issue', 'wrong_photo') else '' }}">
       <a href="/pti/photo/{{ frame.id }}" target="_blank" rel="noopener"><img src="/pti/photo/{{ frame.id }}" alt="{{ frame.title }}" loading="lazy"></a>
-      <figcaption><strong>{{ frame.title }}</strong>
+      <figcaption>{% if frame.title %}<strong>{{ frame.title }}</strong>{% endif %}
         {% if frame.finding %}<span class="badge {{ {'ok': 'ok', 'issue': 'bad', 'wrong_photo': 'bad', 'unclear': 'warn'}[frame.finding.verdict] }}">{{ frame.finding.verdict|replace('_', ' ') }}{% if frame.finding.severity not in (none, 'none') %}, {{ frame.finding.severity }}{% endif %}</span>
           <span>{{ frame.finding.note }}</span>{% elif frame.live_check and frame.live_check.problem %}<span>{{ frame.live_check.problem }}</span>{% endif %}
         <span class="subtle">{{ frame.taken_at|stamp if frame.taken_at else 'no time' }}</span></figcaption>
@@ -139,7 +139,7 @@
   <div class="table-wrap"><table>
     <thead><tr><th>Photo of</th><th>Driver marked</th><th>AI saw</th><th>Note</th></tr></thead>
     <tbody>{% for finding in item.ai_result.findings %}
-      <tr class="clickrow" data-href="/pti/photo/{{ finding.photo_id }}"><td><a href="/pti/photo/{{ finding.photo_id }}">{{ finding.label }}</a></td><td>{{ finding.marked }}</td>
+      <tr class="clickrow" data-href="/pti/photo/{{ finding.photo_id }}"><td><a href="/pti/photo/{{ finding.photo_id }}">{{ finding.label or 'Frame ' ~ loop.index }}</a></td><td>{{ '' if finding.marked == 'walkaround' else finding.marked }}</td>
         <td><span class="badge {{ {'ok': 'ok', 'issue': 'bad', 'wrong_photo': 'bad', 'unclear': 'warn'}[finding.verdict] }}">{{ finding.verdict|replace('_', ' ') }}</span></td>
         <td>{{ finding.note }}</td></tr>
     {% endfor %}</tbody>

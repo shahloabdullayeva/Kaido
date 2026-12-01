@@ -93,7 +93,7 @@ def step_title(steps, key):
     for step in steps:
         if step["key"] == key:
             return step["title"].get("en") or key
-    return "Not matched to a step" if not key else key
+    return key or ""
 
 
 def clean_steps(raw):
@@ -612,7 +612,7 @@ def open_work_order(inspection, result):
     if inspection["maintenance_order_id"] or not inspection["truck_id"] or not (flagged or has_voice):
         return inspection["maintenance_order_id"]
     worst = max((f["severity"] for f in flagged), key=RANK.index, default="none")
-    parts = [f"{f['label']}: {f['note']}" for f in flagged]
+    parts = [f"{f['label']}: {f['note']}" if f["label"] else f["note"] for f in flagged]
     if voice:
         parts.append(f"Driver's voice note: {voice}")
     elif has_voice:
@@ -675,7 +675,7 @@ def _alert(inspection, result, order_id):
              + (" · " + ", ".join(FLAG_TEXT.get(f, f) for f in flags) if flags else ""),
              "AI suggestions to check: " + escape(result["summary"])]
     for finding in flagged[:6]:
-        lines.append(f"- {escape(finding['label'])}: {escape(finding['note'])}")
+        lines.append(f"- {escape(finding['label'])}: {escape(finding['note'])}" if finding["label"] else f"- {escape(finding['note'])}")
     if missing:
         lines.append("Retake: " + escape(", ".join(missing)))
     if inspection["voice_text"]:
