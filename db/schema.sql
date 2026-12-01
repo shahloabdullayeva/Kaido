@@ -1929,3 +1929,4 @@ create table if not exists bot_groups (
 alter table companies add column if not exists alerts_with integer references companies(id) on delete set null;
 alter table fuel_offers add column if not exists shown integer not null default 0;
 alter table fuel_offers add column if not exists pin_message_id bigint;
+alter table bot_groups add column if not exists fuel_only boolean not null default false;

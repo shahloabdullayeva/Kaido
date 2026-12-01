@@ -1,3 +1,4 @@
+import contextvars
 import json
 
 import requests
@@ -17,8 +18,21 @@ def enabled():
     return bool(config.TELEGRAM_BOT_TOKEN)
 
 
+FUEL = contextvars.ContextVar("fuel", default=False)
+
+
+def fuel_only(chat_id):
+    from .db import one
+    row = one("select fuel_only from bot_groups where chat_id = %s", (int(chat_id),))
+    return bool(row and row["fuel_only"])
+
+
 def held(chat_id):
-    if not config.TEST_GROUPS or not chat_id or int(chat_id) > 0 or int(chat_id) in config.TEST_GROUPS:
+    if not chat_id or int(chat_id) > 0:
+        return False
+    if fuel_only(chat_id):
+        return not FUEL.get()
+    if not config.TEST_GROUPS or int(chat_id) in config.TEST_GROUPS:
         return False
     from .db import one
     return not one("select 1 from alert_groups where chat_id = %s", (int(chat_id),))

@@ -6,7 +6,23 @@ from html import escape
 from . import brand_prices, efs_network, fuel
 from .db import execute, insert, one, rows
 from .logs import get
-from .telegram import answer, call, edit, send
+from . import telegram as tg
+from .telegram import answer
+
+
+def as_fuel(method):
+    def wrapped(*args, **kwargs):
+        token = tg.FUEL.set(True)
+        try:
+            return method(*args, **kwargs)
+        finally:
+            tg.FUEL.reset(token)
+    return wrapped
+
+
+send = as_fuel(tg.send)
+call = as_fuel(tg.call)
+edit = as_fuel(tg.edit)
 
 log = get("fuel-bot")
 

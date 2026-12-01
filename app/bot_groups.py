@@ -11,17 +11,25 @@ log = get("bot-groups")
 LIVE = ("member", "administrator", "creator", "restricted")
 
 
+FUEL_ONLY_UNITS = {"8433"}
+
+
+def fuel_only_title(title):
+    return bool(set(re.findall(r"\d+", title or "")) & FUEL_ONLY_UNITS)
+
+
 def seen(chat, status=None, added_by=None):
     if not chat.get("id") or chat.get("type") not in ("group", "supergroup"):
         return
     execute(
-        """insert into bot_groups (chat_id, title, kind, is_forum, status, added_by)
-           values (%s, %s, %s, %s, coalesce(%s, 'member'), %s)
+        """insert into bot_groups (chat_id, title, kind, is_forum, status, added_by, fuel_only)
+           values (%s, %s, %s, %s, coalesce(%s, 'member'), %s, %s)
            on conflict (chat_id) do update set title = coalesce(excluded.title, bot_groups.title),
              kind = excluded.kind, is_forum = excluded.is_forum,
              status = coalesce(%s, bot_groups.status), added_by = coalesce(excluded.added_by, bot_groups.added_by),
              seen_at = now()""",
-        (chat["id"], chat.get("title"), chat.get("type"), bool(chat.get("is_forum")), status, added_by, status),
+        (chat["id"], chat.get("title"), chat.get("type"), bool(chat.get("is_forum")), status, added_by,
+         fuel_only_title(chat.get("title")), status),
     )
 
 
