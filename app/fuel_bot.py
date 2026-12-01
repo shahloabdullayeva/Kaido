@@ -216,7 +216,7 @@ def skipped_stations(truck):
     last = one("select max(started_at) at from fuel_refuels where truck_id = %s", (truck["id"],))
     since = (last or {}).get("at") or datetime.now(timezone.utc) - timedelta(hours=24)
     since = max(since, datetime.now(timezone.utc) - timedelta(days=3))
-    skipped = set()
+    skipped, spots = set(), []
     for offer in rows("""select options, shown, status, skip_reason, chosen_station_id from fuel_offers
                          where truck_id = %s and message_id is not null and created_at > %s""", (truck["id"], since)):
         options = offer["options"] or []
@@ -228,12 +228,14 @@ def skipped_stations(truck):
         for option in options[:upto]:
             if option.get("station_id") != offer["chosen_station_id"]:
                 skipped.add(option.get("station_id"))
-    return skipped
+                if option.get("latitude") is not None:
+                    spots.append((option["latitude"], option["longitude"]))
+    return skipped, spots
 
 
 def suggestions(truck, prefs=None, limit=KEPT):
     prefs = prefs or prefs_for(truck)
-    skipped = skipped_stations(truck)
+    skipped, skipped_spots = skipped_stations(truck)
     accepted = efs_network.allowed_ids(truck["company_id"])
     mpg = mpg_of(truck)
     reach = range_of(truck, mpg)
@@ -252,7 +254,9 @@ def suggestions(truck, prefs=None, limit=KEPT):
     for station in stations:
         if station["id"] not in accepted and station["brand"] not in EFS_BRANDS:
             continue
-        if station["id"] in skipped:
+        if station["id"] in skipped or any(
+                fuel.haversine(float(station["latitude"]), float(station["longitude"]), lat, lon) < SAME_SPOT_MILES
+                for lat, lon in skipped_spots):
             continue
         if station["id"] in avoided_stations or (station["brand"] and station["brand"] in avoided_brands):
             continue
