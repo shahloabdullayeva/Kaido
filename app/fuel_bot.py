@@ -381,16 +381,35 @@ def offer_for(truck, reason, deliver=True, before=None):
     return offer["id"], deliver_offer(offer, truck)
 
 
+def stop_address(option):
+    return ", ".join(p for p in [option.get("address"), option.get("city"), option.get("state")] if p)
+
+
+def post_stop(chat_id, truck, offer, options, index):
+    before = options[0].get("before") if options else None
+    pin = {}
+    if index < len(options) and options[index].get("latitude") is not None:
+        option = options[index]
+        pin = call("sendVenue", {"chat_id": chat_id, "latitude": option["latitude"], "longitude": option["longitude"],
+                                 "title": option["name"][:60], "address": stop_address(option) or "Fuel stop"})
+    extra = {"reply_markup": keyboard(offer["id"], options, index)}
+    pin_id = (pin.get("result") or {}).get("message_id") if pin.get("ok") else None
+    if pin_id:
+        extra["reply_to_message_id"] = pin_id
+    result = send(chat_id, card(truck, offer, options, index, before), **extra)
+    return result, pin_id
+
+
 def deliver_offer(offer, truck):
     if not truck.get("telegram_chat_id"):
         return False
     options = offer["options"] or []
     index = int(offer.get("shown") or 0)
-    before = options[0].get("before") if options else None
-    result = send(truck["telegram_chat_id"], card(truck, offer, options, index, before),
-                  reply_markup=keyboard(offer["id"], options, index))
-    execute("update fuel_offers set chat_id = %s, message_id = %s, status = %s, created_at = now() where id = %s",
-            (truck["telegram_chat_id"], result.get("message_id"), "sent" if result.get("ok") else "failed", offer["id"]))
+    result, pin_id = post_stop(truck["telegram_chat_id"], truck, offer, options, index)
+    execute("""update fuel_offers set chat_id = %s, message_id = %s, pin_message_id = %s, status = %s, created_at = now()
+               where id = %s""",
+            (truck["telegram_chat_id"], result.get("message_id"), pin_id,
+             "sent" if result.get("ok") else "failed", offer["id"]))
     return bool(result.get("ok"))
 
 
@@ -658,14 +677,16 @@ def handle_callback(query):
         if skipped and skipped.get("brand"):
             learn(truck, "brand_skips", skipped["brand"])
         call("deleteMessage", {"chat_id": chat_id, "message_id": message_id})
+        if offer.get("pin_message_id"):
+            call("deleteMessage", {"chat_id": chat_id, "message_id": offer["pin_message_id"]})
         following = index + 1
-        execute("update fuel_offers set shown = %s, skip_reason = 'next', answered_by = %s, answered_at = now() where id = %s",
+        execute("""update fuel_offers set shown = %s, pin_message_id = null, skip_reason = 'next', answered_by = %s,
+                     answered_at = now() where id = %s""",
                 (following, user.get("id"), offer_id))
-        before = options[0].get("before") if options else None
-        result = send(chat_id, card(truck, offer, options, following, before), reply_markup=keyboard(offer_id, options, following))
+        result, pin_id = post_stop(chat_id, truck, offer, options, following)
         if result.get("ok"):
-            execute("update fuel_offers set message_id = %s, status = %s where id = %s",
-                    (result.get("message_id"), "sent" if following < len(options) else "skipped", offer_id))
+            execute("update fuel_offers set message_id = %s, pin_message_id = %s, status = %s where id = %s",
+                    (result.get("message_id"), pin_id, "sent" if following < len(options) else "skipped", offer_id))
         answer(query["id"])
         return True
     if kind == "fa":
@@ -689,10 +710,11 @@ def handle_callback(query):
             lines.append(escape(where))
         lines.append(f"<a href=\"{fuel.maps_link(option)}\">Map</a>")
         edit(chat_id, message_id, "\n".join(lines))
-        call("sendVenue", {"chat_id": chat_id, "latitude": option["latitude"], "longitude": option["longitude"],
-                           "title": option["name"][:60],
-                           "address": where or "Fuel stop",
-                           "reply_to_message_id": message_id})
+        if not offer.get("pin_message_id"):
+            call("sendVenue", {"chat_id": chat_id, "latitude": option["latitude"], "longitude": option["longitude"],
+                               "title": option["name"][:60],
+                               "address": where or "Fuel stop",
+                               "reply_to_message_id": message_id})
         answer(query["id"], "Saved. Tap the location to navigate.")
         return True
     if kind == "fr":
