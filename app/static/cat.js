@@ -21,7 +21,7 @@
   function hideSoon() {
     clearTimeout(hideTimer);
     auto = true;
-    hideTimer = setTimeout(function () { if (!hovering) setOpen(false); }, 5000);
+    hideTimer = setTimeout(function () { if (!hovering) setOpen(false); }, 2000);
   }
 
   document.addEventListener('input', function (event) {
