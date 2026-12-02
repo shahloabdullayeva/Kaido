@@ -316,9 +316,10 @@ def record_position(truck, gps):
     speed = gps.get("speedMilesPerHour")
     execute(
         """update trucks set latitude = %s, longitude = %s, location = %s, heading = %s, speed_mph = %s,
-             located_at = coalesce(%s, now()), location_source = 'samsara', updated_at = now() where id = %s""",
+             located_at = coalesce(%s, now()), location_source = 'samsara', updated_at = now()
+           where id = %s and (located_at is null or located_at <= coalesce(%s::timestamptz, now()))""",
         (latitude, longitude, reverse.get("formattedLocation"),
-         int(heading) if heading is not None else None, speed, gps.get("time"), truck["id"]),
+         int(heading) if heading is not None else None, speed, gps.get("time"), truck["id"], gps.get("time")),
     )
     return 1
 
