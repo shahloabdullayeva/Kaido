@@ -7,18 +7,37 @@ from .logs import get
 log = get("admin-bot")
 
 HISTORY_TURNS = 12
-MAX_STEPS = 8
+SQL_ROWS = 200
+MAX_STEPS = 12
 
 SYSTEM = """You are Kaido, the fleet assistant for the office, talking on Telegram with one of the owners.
 Answer like a chat: one to three short lines, plain text, no emojis, no markdown, no headings.
+Answer only her latest message. Do not revisit, re-check or correct earlier answers unless she asks about them.
+Never say you ran, checked or re-ran something unless a tool call in this reply did it.
+For a list, take it from one source (one query or the summary) and keep it to the items, comma separated when short.
 Use the tools to look things up and to act. When she asks you to do something, do it with a tool, then say in one line what you did.
 Never claim an action happened unless a tool result says so. If a name or unit matches more than one thing, ask which one.
 Driver groups are Telegram groups named like "#8305 C/D DINESH DULAL". C/D means company driver, O/O means owner-operator.
 Never unmute or send anything to an O/O group unless she names that exact group and says to.
 Fuel cards sent on their own go only when the tank is confirmed low, the truck is moving, and the stop is on its way and 50+ miles out.
-Mileage is in miles, fuel in percent of tank."""
+Mileage is in miles, fuel in percent of tank.
+You can answer any question about the companies: the summary below is current, and run_sql reads anything else in Kaido's
+database (trucks, drivers, fuel_transactions, maintenance_orders, fault_events, health_alerts, trips, safety_events, ...).
+Use describe_tables before writing SQL against tables you have not seen. Prefer exact numbers from the data over guesses,
+and say when data is old (check the *_at timestamps). Times in the data are UTC; she reads them in her own time zone."""
 
 TOOLS = [
+    {
+        "name": "run_sql",
+        "description": "Run one read-only PostgreSQL SELECT on Kaido's database and get up to 200 rows back. Every table has company_id; join companies for names. Use for any question the summary does not answer.",
+        "input_schema": {"type": "object", "properties": {"sql": {"type": "string"}}, "required": ["sql"], "additionalProperties": False},
+    },
+    {
+        "name": "describe_tables",
+        "description": "Column names and types for the given tables.",
+        "input_schema": {"type": "object", "properties": {"names": {"type": "array", "items": {"type": "string"}}},
+                         "required": ["names"], "additionalProperties": False},
+    },
     {
         "name": "find_groups",
         "description": "List the bot's Telegram groups with chat id, title, muted flag, fuel-only flag and the truck units linked to each. Optional text filters by title.",
@@ -151,7 +170,56 @@ def send_fuel_card(unit, nearby_ok=False):
             "strict_rules": bool(strict)}
 
 
+def run_sql(sql):
+    from .db import pool
+    text = sql.strip().rstrip(";")
+    if ";" in text:
+        return {"error": "one statement only"}
+    with pool.connection() as conn:
+        with conn.cursor() as cur:
+            try:
+                cur.execute("set transaction read only")
+                cur.execute("set local role kaido_ask")
+                cur.execute("set local statement_timeout = '8s'")
+                cur.execute("select set_config('kaido.company_id', '', true)")
+                cur.execute(text)
+                found = cur.fetchmany(SQL_ROWS + 1) if cur.description else []
+            finally:
+                conn.rollback()
+    more = len(found) > SQL_ROWS
+    return {"rows": [dict(r) for r in found[:SQL_ROWS]], "truncated": more}
+
+
+def describe_tables(names):
+    found = rows(
+        """select table_name, string_agg(column_name || ' ' || data_type, ', ' order by ordinal_position) as columns
+           from information_schema.columns where table_schema = 'public' and table_name = any(%s)
+             and exists (select 1 from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relname = table_name and has_any_column_privilege('kaido_ask', c.oid, 'select'))
+           group by table_name""",
+        (names,),
+    )
+    return {r["table_name"]: r["columns"] for r in found} or {"error": "no readable table by those names"}
+
+
+def table_names():
+    found = rows("""select table_name from information_schema.tables where table_schema = 'public'
+                      and exists (select 1 from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relname = table_name and has_any_column_privilege('kaido_ask', c.oid, 'select')) order by 1""")
+    return ", ".join(r["table_name"] for r in found)
+
+
+def company_summaries():
+    from . import company_context
+    parts = []
+    for company in rows("select * from companies where status = 'active' order by id"):
+        try:
+            parts.append(company_context.build(company))
+        except Exception:
+            log.exception("context for %s failed", company["name"])
+    return "\n\n".join(parts)
+
+
 HANDLERS = {
+    "run_sql": run_sql, "describe_tables": describe_tables,
     "find_groups": find_groups, "set_group_muted": set_group_muted, "link_group_to_truck": link_group_to_truck,
     "truck_status": truck_status, "send_fuel_card": send_fuel_card,
 }
@@ -190,12 +258,16 @@ def reply(chat_id, text):
         past.pop(0)
     messages = past + [{"role": "user", "content": text}]
     client = advisor._client()
+    system = [
+        {"type": "text", "text": SYSTEM + "\n\nReadable tables: " + table_names(), "cache_control": {"type": "ephemeral"}},
+        {"type": "text", "text": "Current company summaries:\n\n" + company_summaries()},
+    ]
     answer = ""
     for _ in range(MAX_STEPS):
         try:
             response = client.messages.create(
-                model=advisor.CHAT_MODEL, max_tokens=4000, system=SYSTEM, tools=TOOLS,
-                messages=messages, output_config={"effort": "low"},
+                model=advisor.CHAT_MODEL, max_tokens=4000, system=system, tools=TOOLS,
+                messages=messages, output_config={"effort": "medium"},
             )
         except Exception as err:
             log.warning("admin chat failed: %s", err)

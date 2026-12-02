@@ -61,7 +61,8 @@ for any truck and any driver, including ones from outside the company.
   Automatic low-fuel cards go to every C/D group (O/O groups stay muted) only when 3+ readings over 10+ minutes
   are all at or below the alert level, the truck is moving, and every stop is on its way and 50+ road miles out.
 - **Chat with the bot**: platform owners can message the Telegram bot privately in plain words ("unmute musa boon and send fuel",
-  "mileage of 553"). Claude answers and can find groups, mute/unmute, link a group to a truck, read truck status and send a fuel card.
+  "mileage of 553"). Claude answers and can find groups, mute/unmute, link a group to a truck, read truck status and send a fuel card. It gets every company's live summary and can run read-only SQL
+  (role kaido_ask, db/ask_role.sql: no users secrets, sessions, tokens or codes) to answer any question.
 - **Dark mode**, chosen per user on the Settings page (auto, light or dark).
 - **Pages update themselves** after a deploy. No hard refresh is ever needed.
 - **Twice-weekly summary** to each company's admins, and nightly backups.
