@@ -172,23 +172,42 @@ class MultiSamsara:
 
     def vehicles(self):
         if self.listed is None:
-            seen = set()
             names = set()
+            by_vin = {}
             listed = []
             for index, client in enumerate(self.clients):
-                for vehicle in self.attempt(index, client.vehicles) or []:
+                vehicles = self.attempt(index, client.vehicles) or []
+                fresh = self.gps_times(index, client) if index else {}
+                for vehicle in vehicles:
                     vin = (vehicle.get("vin") or "").strip().upper()
                     name = " ".join((vehicle.get("name") or "").lower().split())
-                    if index and ((vin and vin in seen) or (not vin and name in names)):
+                    if index and not vin and name in names:
                         continue
-                    if vin:
-                        seen.add(vin)
                     if not index and name:
                         names.add(name)
+                    if vin and vin in by_vin and by_vin[vin][0] != index:
+                        kept_index, kept = by_vin[vin]
+                        if fresh.get(str(vehicle.get("id")), "") <= self.gps_time(kept_index, kept):
+                            continue
+                        listed.remove(kept)
+                        self.owner.pop(str(kept.get("id")), None)
+                    if vin and (vin not in by_vin or by_vin[vin][0] != index):
+                        by_vin[vin] = (index, vehicle)
                     self.owner[str(vehicle.get("id"))] = client
                     listed.append(vehicle)
             self.listed = listed
         return self.listed
+
+    def gps_times(self, index, client):
+        if not hasattr(self, "fresh"):
+            self.fresh = {}
+        if index not in self.fresh:
+            rows = self.attempt(index, client.paginate, "/fleet/vehicles/stats", {"types": "gps"}) or []
+            self.fresh[index] = {str(r.get("id")): (r.get("gps") or {}).get("time") or "" for r in rows}
+        return self.fresh[index]
+
+    def gps_time(self, index, vehicle):
+        return self.gps_times(index, self.clients[index]).get(str(vehicle.get("id")), "")
 
     def attempt(self, index, method, *args, **kwargs):
         try:
@@ -208,7 +227,8 @@ class MultiSamsara:
         return merged
 
     def vehicle_stats(self, types, chunk=4):
-        return self.gather("vehicle_stats", types, chunk)
+        self.vehicles()
+        return [row for row in self.gather("vehicle_stats", types, chunk) if str(row.get("id")) in self.owner]
 
     def defects(self, start_time):
         return self.gather("defects", start_time)
