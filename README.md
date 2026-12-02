@@ -58,6 +58,8 @@ for any truck and any driver, including ones from outside the company.
 - **Fuel desk**: tank-level fuel stop suggestions in each truck's Telegram group with
   Accept / Skip buttons (a skipped store is never offered again under another record of the same place), driver preferences that Kaido learns, missed-savings analysis on
   every EFS purchase, and weekly picture reports for drivers and the office.
+  Automatic low-fuel cards go to every C/D group (O/O groups stay muted) only when 3+ readings over 10+ minutes
+  are all at or below the alert level, the truck is moving, and every stop is on its way and 50+ road miles out.
 - **Dark mode**, chosen per user on the Settings page (auto, light or dark).
 - **Pages update themselves** after a deploy. No hard refresh is ever needed.
 - **Twice-weekly summary** to each company's admins, and nightly backups.

@@ -41,6 +41,10 @@ ROAD_SIDE_MILES = 6
 ROAD_SIDE_SHARE = 0.3
 RECENT_MINUTES = 25
 MIN_RADIUS = 50
+MIN_STOP_MILES = 50
+CONFIRM_MINUTES = 20
+CONFIRM_SPAN_MINUTES = 10
+CONFIRM_READINGS = 3
 NUMBERS = ["1.", "2.", "3.", "4.", "5.", "6."]
 SKIP_REASONS = [
     ("busy", "Already fueling"),
@@ -233,7 +237,7 @@ def skipped_stations(truck):
     return skipped, spots
 
 
-def suggestions(truck, prefs=None, limit=KEPT):
+def suggestions(truck, prefs=None, limit=KEPT, automatic=False):
     prefs = prefs or prefs_for(truck)
     skipped, skipped_spots = skipped_stations(truck)
     accepted = efs_network.allowed_ids(truck["company_id"])
@@ -241,6 +245,8 @@ def suggestions(truck, prefs=None, limit=KEPT):
     reach = range_of(truck, mpg)
     radius = min(int(truck["fuel_search_miles"] or 150), reach / fuel.ROAD_FACTOR) if reach is not None else int(truck["fuel_search_miles"] or 150)
     radius = max(radius, MIN_RADIUS)
+    if automatic:
+        radius = max(radius, MIN_STOP_MILES / fuel.ROAD_FACTOR + 25)
     stations = fuel.nearby_stations(truck["latitude"], truck["longitude"], radius)
     heading = road_bearing(truck)
     moving = heading is not None
@@ -264,6 +270,8 @@ def suggestions(truck, prefs=None, limit=KEPT):
         if any(amenities.get(need) is False for need in needs):
             continue
         if station["source"] == "transaction" and (station["located_by"] or "").startswith("osm:"):
+            continue
+        if automatic and (not moving or station["miles"] * fuel.ROAD_FACTOR < MIN_STOP_MILES):
             continue
         ahead = True
         if moving and station["miles"] > NEAR_MILES:
@@ -433,7 +441,7 @@ def mention(truck):
 
 def offer_for(truck, reason, deliver=True, before=None):
     prefs = prefs_for(truck)
-    found = suggestions(truck, prefs)
+    found = suggestions(truck, prefs, automatic=reason == "low")
     if before:
         for option in found["options"]:
             option["before"] = before
@@ -494,12 +502,25 @@ def on_hold(truck):
     return True
 
 
+def confirmed_low(truck, threshold):
+    readings = rows(
+        """select fuel_percent, recorded_at from truck_positions where truck_id = %s and fuel_percent is not null
+             and recorded_at > now() - make_interval(mins => %s) order by recorded_at""",
+        (truck["id"], CONFIRM_MINUTES),
+    )
+    if len(readings) < CONFIRM_READINGS:
+        return False
+    if (readings[-1]["recorded_at"] - readings[0]["recorded_at"]) < timedelta(minutes=CONFIRM_SPAN_MINUTES):
+        return False
+    return all(float(r["fuel_percent"]) <= threshold for r in readings)
+
+
 def should_offer(truck, prefs):
     if truck["fuel_percent"] is None:
         return False
     threshold = prefs.get("alert_percent") or truck["fuel_alert_percent"] or 35
     pct = float(truck["fuel_percent"])
-    if pct > threshold:
+    if pct > threshold or not confirmed_low(truck, threshold):
         return False
     last = one("select * from fuel_offers where truck_id = %s and reason = 'low' order by created_at desc limit 1",
                (truck["id"],))
