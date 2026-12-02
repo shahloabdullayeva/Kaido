@@ -1943,3 +1943,12 @@ alter table vehicle_links add column if not exists ignored boolean not null defa
 alter table trucks add column if not exists fuel_hold_percent numeric(5,1);
 alter table bot_groups add column if not exists muted boolean not null default false;
 alter table bot_groups add column if not exists introduced_at timestamptz;
+
+create table if not exists admin_chat (
+  id bigserial primary key,
+  chat_id bigint not null,
+  role text not null check (role in ('user', 'assistant')),
+  content text not null,
+  created_at timestamptz not null default now()
+);
+create index if not exists admin_chat_idx on admin_chat (chat_id, id desc);

@@ -607,6 +607,12 @@ def cmd_telegram(args):
                 send(chat_id, f"Linked. Sign-in codes for {user['name']} will arrive here.")
             elif link_by_username(chat, send):
                 continue
+            elif not parts[0].startswith("/"):
+                from app import admin_bot
+                try:
+                    admin_bot.handle(chat, text, send)
+                except Exception:
+                    log.exception("admin chat failed")
             elif parts[0] == "/start":
                 send(chat_id, "Send /link followed by the code from your Kaido account page.")
 
