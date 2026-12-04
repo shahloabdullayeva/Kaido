@@ -939,7 +939,7 @@ def send_next(trip, truck, mile, why=""):
 
 def covers(truck):
     trip = one(
-        """select * from trips where truck_id = %s and status in ('sent', 'accepted') and chat_id is not null
+        """select * from trips where truck_id = %s and status in ('sent', 'accepted') and chat_id is not null and message_id is not null
              and created_at > now() - make_interval(days => %s) order by id desc limit 1""",
         (truck["id"], FOLLOW_DAYS),
     )
