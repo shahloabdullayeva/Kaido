@@ -4,6 +4,8 @@ Fleet maintenance for a company that runs its own trucks and manages trucks for
 several other carriers. It is meant to be the one place every repair is logged —
 for any truck and any driver, including ones from outside the company.
 
+What changed and when: [CHANGELOG.md](CHANGELOG.md).
+
 ## What it does
 
 - **One list for all work**: breakdowns and maintenance are the same record, a work
