@@ -704,8 +704,10 @@ active truck with a position and a tank reading under 90 minutes old):
 - Buttons: **Take** a stop, which edits the card and sends the stop as a location pin to
   navigate to. **Skip** asks why: already fueling, off my route, no parking, don't like this
   brand, found cheaper, or remind me later (asks again in 90 minutes).
-- When the tank jumps 15 points or more, the suggestion is marked fueled and Kaido checks
-  whether it happened within 2 miles of the chosen stop. When the EFS purchase arrives it is
+- When the tank jumps 15 points or more, the newest open suggestion from the 12 hours before is
+  marked fueled and Kaido checks whether the truck stood within 1 mile of the chosen stop (the
+  readings just before and just after the jump). One fill marks one suggestion: the fill time is
+  saved in `fuel_offers.refuel_at`, and suggestions older than the last fill are never matched. When the EFS purchase arrives it is
   linked to the suggestion from the 18 hours before, with `followed` and `saved_usd` against
   the nearest priced option.
 

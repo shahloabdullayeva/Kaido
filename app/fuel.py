@@ -501,6 +501,8 @@ def detect_refuels(company_id=None, hours=2):
             if float(after["fuel_percent"]) - float(before["fuel_percent"]) >= 15:
                 found.append({"truck_id": truck["id"], "company_id": truck["company_id"], "at": after["recorded_at"],
                               "latitude": after["latitude"], "longitude": after["longitude"],
+                              "points": [(float(before["latitude"]), float(before["longitude"])),
+                                         (float(after["latitude"]), float(after["longitude"]))],
                               "from": float(before["fuel_percent"]), "to": float(after["fuel_percent"])})
     return found
 

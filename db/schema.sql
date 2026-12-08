@@ -1952,3 +1952,5 @@ create table if not exists admin_chat (
   created_at timestamptz not null default now()
 );
 create index if not exists admin_chat_idx on admin_chat (chat_id, id desc);
+
+alter table fuel_offers add column if not exists refuel_at timestamptz;

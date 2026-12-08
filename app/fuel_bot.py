@@ -561,18 +561,23 @@ def ready_trucks(force=False):
 def match_refuels():
     matched = 0
     for event in fuel.detect_refuels():
+        if one("select 1 from fuel_offers where truck_id = %s and refuel_at = %s", (event["truck_id"], event["at"])):
+            continue
         offer = one(
-            """select * from fuel_offers where truck_id = %s and status in ('ready', 'sent', 'accepted', 'skipped')
-                 and created_at between %s and %s order by created_at desc limit 1""",
+            """select * from fuel_offers o where truck_id = %s and status in ('ready', 'sent', 'accepted', 'skipped')
+                 and created_at between %s and %s
+                 and created_at > coalesce((select max(refuel_at) from fuel_offers where truck_id = o.truck_id), '-infinity')
+               order by created_at desc limit 1""",
             (event["truck_id"], event["at"] - timedelta(hours=EXPIRE_HOURS), event["at"]),
         )
         if not offer:
             continue
         options = offer["options"] or []
-        near = [o for o in options if fuel.haversine(event["latitude"], event["longitude"], o["latitude"], o["longitude"]) <= 2]
+        near = [o for o in options if min(fuel.haversine(lat, lon, o["latitude"], o["longitude"]) for lat, lon in event["points"])
+                <= STATION_NEAR_MILES]
         chosen_ok = offer["chosen_station_id"] and any(o["station_id"] == offer["chosen_station_id"] for o in near)
-        execute("update fuel_offers set status = 'fueled', followed = %s where id = %s",
-                (bool(chosen_ok or (near and not offer["chosen_station_id"])), offer["id"]))
+        execute("update fuel_offers set status = 'fueled', followed = %s, refuel_at = %s where id = %s",
+                (bool(chosen_ok or (near and not offer["chosen_station_id"])), event["at"], offer["id"]))
         matched += 1
     return matched
 
