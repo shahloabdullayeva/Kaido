@@ -3,7 +3,7 @@ import re
 from datetime import datetime, timedelta, timezone
 from html import escape
 
-from . import brand_prices, efs_network, fuel
+from . import brand_prices, fuel
 from .db import execute, insert, one, rows
 from .logs import get
 from . import telegram as tg
@@ -56,14 +56,13 @@ SKIP_REASONS = [
 ]
 SKIP_TEXT = dict(SKIP_REASONS)
 PERCENTS = [20, 25, 30, 35, 40, 50]
-PREF_BRANDS = ["Pilot", "Flying J", "Love's", "Petro"]
+PREF_BRANDS = ["Pilot", "Flying J", "Love's", "One9"]
 GENERIC_NAMES = {"gas pumps", "fuel station", "gas station", "fuel", "diesel", "truck lanes", "diesel lanes",
                  "truck fuel", "fuel pumps", "truck stop", "travel center"}
 COMPASS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
 SAME_SPOT_MILES = 0.35
 PRIORITY_BRANDS = {"Pilot", "Flying J", "Love's"}
 PRIORITY_BONUS = 0.05
-EFS_BRANDS = {"Pilot", "Flying J", "Love's", "Petro"}
 EXPENSIVE_OVER_MEDIAN = 0.35
 EXPENSIVE_FALLBACK = {"CA", "WA", "OR", "PA", "NY", "NJ", "CT", "MD", "IL"}
 AHEAD_CHECK_MILES = (120, 220)
@@ -240,7 +239,6 @@ def skipped_stations(truck):
 def suggestions(truck, prefs=None, limit=KEPT, automatic=False):
     prefs = prefs or prefs_for(truck)
     skipped, skipped_spots = skipped_stations(truck)
-    accepted = efs_network.allowed_ids(truck["company_id"])
     mpg = mpg_of(truck)
     reach = range_of(truck, mpg)
     radius = min(int(truck["fuel_search_miles"] or 150), reach / fuel.ROAD_FACTOR) if reach is not None else int(truck["fuel_search_miles"] or 150)
@@ -258,9 +256,7 @@ def suggestions(truck, prefs=None, limit=KEPT, automatic=False):
     needs = set(prefs["needs"] or [])
     picked = []
     for station in stations:
-        if station["brand"] in fuel.NEVER_SUGGEST_BRANDS:
-            continue
-        if station["id"] not in accepted and station["brand"] not in EFS_BRANDS:
+        if station["brand"] not in fuel.SUGGEST_BRANDS | fuel.FALLBACK_BRANDS:
             continue
         if station["id"] in skipped or any(
                 fuel.haversine(float(station["latitude"]), float(station["longitude"]), lat, lon) < SAME_SPOT_MILES
@@ -335,6 +331,8 @@ def suggestions(truck, prefs=None, limit=KEPT, automatic=False):
                    or same_store(option, kept) for kept in unique):
             unique.append(option)
     options = unique
+    if any(o["brand"] in fuel.SUGGEST_BRANDS for o in options):
+        options = [o for o in options if o["brand"] in fuel.SUGGEST_BRANDS]
     priced = [o for o in options if o["net"] is not None]
     unpriced = [o for o in options if o["net"] is None]
     chosen = priced[:limit]

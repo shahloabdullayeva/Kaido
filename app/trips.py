@@ -262,11 +262,16 @@ def planning_prices(company_id, station_ids):
     return chosen
 
 
+FALLBACK_PENALTY = 1.0
+
+
 def fuel_plan(stations, prices, distance, start_gallons, tank, mpg, reserve_gallons, end_price=0.0):
     steps = int(tank // STEP_GALLONS)
-    usable = [s for s in stations if s["id"] in prices and s.get("brand") not in fuel.NEVER_SUGGEST_BRANDS]
+    usable = [s for s in stations if s["id"] in prices and s.get("brand") in fuel.SUGGEST_BRANDS | fuel.FALLBACK_BRANDS]
     nodes = [{"mile": 0.0, "off": 0.0, "price": None}]
-    nodes += [{"mile": s["mile"], "off": s["off_route"], "price": prices[s["id"]]["effective"], "station": s} for s in usable]
+    nodes += [{"mile": s["mile"], "off": s["off_route"], "station": s,
+               "price": prices[s["id"]]["effective"] + (FALLBACK_PENALTY if s["brand"] in fuel.FALLBACK_BRANDS else 0.0)}
+              for s in usable]
     nodes.append({"mile": distance, "off": 0.0, "price": None, "end": True})
     reserve = math.ceil(reserve_gallons / STEP_GALLONS)
     start = min(steps, int(start_gallons // STEP_GALLONS))

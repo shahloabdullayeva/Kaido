@@ -730,7 +730,7 @@ Samsara miles at 6.5 mpg; days with no readings use the truck's average day. Whe
 under 35% it fills at a Love's, TA or Petro within 250 miles of the truck with today's website price,
 a few cents of drift, and the company's usual discount at that brand. About 1 in 5 fills is at a
 pricier stop and 1 in 20 has no discount, so missed savings show up, and about 1 in 6 also buys DEF.
-TA stops (TA Express included, `fuel.NEVER_SUGGEST_BRANDS`) are never suggested on fuel cards or in trip fuel plans; their prices are still fetched.
+Fuel cards and trip fuel plans suggest only Pilot, Flying J and Love's (`fuel.SUGGEST_BRANDS`); One9 (`fuel.FALLBACK_BRANDS`) only when none of those is in reach. TA/Petro prices are still fetched for Insights.
 Demo rows are badged "demo" on Purchases, counted on Insights, and skipped by the fuel checks.
 
 **Weekly reports** (`fuel_report.run`, on the company's report weekday and hour, default
