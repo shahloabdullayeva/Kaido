@@ -51,6 +51,7 @@ BRANDS = [
     ("One9", re.compile(r"\bone ?9\b", re.I)),
     ("Iowa 80", re.compile(r"iowa 80", re.I)),
 ]
+NEVER_SUGGEST_BRANDS = {"TA"}
 TRUCK_STOP_BRANDS = {"Pilot", "Flying J", "Love's", "TA", "Petro", "Sapp Bros", "Road Ranger", "Ambest",
                      "Bosselman", "Roady's", "Little America", "One9", "Iowa 80", "Town Pump", "Maverik"}
 BRAND_TYPICAL = {

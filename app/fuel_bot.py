@@ -56,14 +56,14 @@ SKIP_REASONS = [
 ]
 SKIP_TEXT = dict(SKIP_REASONS)
 PERCENTS = [20, 25, 30, 35, 40, 50]
-PREF_BRANDS = ["Pilot", "Flying J", "Love's", "TA", "Petro"]
+PREF_BRANDS = ["Pilot", "Flying J", "Love's", "Petro"]
 GENERIC_NAMES = {"gas pumps", "fuel station", "gas station", "fuel", "diesel", "truck lanes", "diesel lanes",
                  "truck fuel", "fuel pumps", "truck stop", "travel center"}
 COMPASS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
 SAME_SPOT_MILES = 0.35
 PRIORITY_BRANDS = {"Pilot", "Flying J", "Love's"}
 PRIORITY_BONUS = 0.05
-EFS_BRANDS = {"Pilot", "Flying J", "Love's", "TA", "Petro"}
+EFS_BRANDS = {"Pilot", "Flying J", "Love's", "Petro"}
 EXPENSIVE_OVER_MEDIAN = 0.35
 EXPENSIVE_FALLBACK = {"CA", "WA", "OR", "PA", "NY", "NJ", "CT", "MD", "IL"}
 AHEAD_CHECK_MILES = (120, 220)
@@ -258,6 +258,8 @@ def suggestions(truck, prefs=None, limit=KEPT, automatic=False):
     needs = set(prefs["needs"] or [])
     picked = []
     for station in stations:
+        if station["brand"] in fuel.NEVER_SUGGEST_BRANDS:
+            continue
         if station["id"] not in accepted and station["brand"] not in EFS_BRANDS:
             continue
         if station["id"] in skipped or any(

@@ -264,7 +264,7 @@ def planning_prices(company_id, station_ids):
 
 def fuel_plan(stations, prices, distance, start_gallons, tank, mpg, reserve_gallons, end_price=0.0):
     steps = int(tank // STEP_GALLONS)
-    usable = [s for s in stations if s["id"] in prices]
+    usable = [s for s in stations if s["id"] in prices and s.get("brand") not in fuel.NEVER_SUGGEST_BRANDS]
     nodes = [{"mile": 0.0, "off": 0.0, "price": None}]
     nodes += [{"mile": s["mile"], "off": s["off_route"], "price": prices[s["id"]]["effective"], "station": s} for s in usable]
     nodes.append({"mile": distance, "off": 0.0, "price": None, "end": True})
