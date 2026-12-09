@@ -198,6 +198,7 @@ class Helper:
         self.own_texts = set()
         self.titles = {}
         self.locks = {}
+        self.broke = False
         self.capped = {}
         self.loop = None
         self.feed_new = []
@@ -464,8 +465,20 @@ class Helper:
             first = False
 
     async def tell_charlotte(self, chat_id, note):
-        title = getattr(await self.client.get_entity(chat_id), "title", str(chat_id))
-        await self.client.send_message("me", f"Fleet helper, {title}:\n{note}")
+        title = self.titles.get(chat_id) or getattr(await self.client.get_entity(chat_id), "title", str(chat_id))
+        await self.notify(f"{title}:\n{note}")
+
+    async def trouble(self, err):
+        if "credit balance" in str(err).lower() and not self.broke:
+            self.broke = True
+            await self.notify("I stopped answering: the Anthropic balance is out of credit. Top it up and I start again.")
+
+    async def notify(self, text):
+        target = feed() or "me"
+        self.own_texts.add(text.strip())
+        sent = await self.client.send_message(target, text)
+        if target != "me":
+            self.mine(target, sent.id)
 
     async def handle(self, chat_id):
         low, high = pace()["wait"]
@@ -483,11 +496,8 @@ class Helper:
             log.info("chat %s skipped %s: paused or over %s messages an hour", chat_id, new_ids, MAX_PER_HOUR)
             if self.paused_until.get(chat_id, 0) < time.time() and not self.capped.get(chat_id):
                 self.capped[chat_id] = True
-                notes = feed()
-                if notes:
-                    sent = await self.client.send_message(notes, f"I stopped answering in {self.titles.get(chat_id, chat_id)}: "
-                                                                 f"{MAX_PER_HOUR} messages in the last hour.")
-                    self.mine(notes, sent.id)
+                await self.notify(f"I stopped answering in {self.titles.get(chat_id, chat_id)}: "
+                                  f"{MAX_PER_HOUR} messages in the last hour.")
             return
         self.capped[chat_id] = False
         try:
@@ -498,9 +508,9 @@ class Helper:
             plan = await loop.run_in_executor(None, self.think, truck, lines, images, title)
         except Exception as err:
             log.exception("helper turn in %s failed", chat_id)
-            if "credit balance" in str(err).lower():
-                await self.client.send_message("me", "Fleet helper stopped answering: the Anthropic balance is empty.")
+            await self.trouble(err)
             return
+        self.broke = False
         if plan is None:
             return
         log.info("chat %s new %s action %s messages %s note %s", chat_id, new_ids, plan.action, plan.messages,
@@ -637,9 +647,11 @@ class Helper:
                     images.append((f"#{note['message_id']}", data))
         try:
             verdict = await asyncio.get_running_loop().run_in_executor(None, self.judge, lines, images)
-        except Exception:
+        except Exception as err:
             log.exception("review in notes group failed")
+            await self.trouble(err)
             return
+        self.broke = False
         if verdict is None:
             return
         log.info("notes review %s: %s %s", fresh, verdict.action, verdict.message)

@@ -385,3 +385,4 @@ rather than an empty map.
 - 9 Dec 2026: reply speed is set from Blue Onyx Notes (set_pace, free-form words, no presets; default 12 s kept for now). Helper answers only what was asked (she disliked an unasked 'brakes still work' line).
 - 9 Dec 2026 (her ask: too long, 3 messages): replies capped at 2 messages, usually one under 60 chars (her median in truck groups is 25 chars); ask first, one step at a time.
 - 9 Dec 2026: test group went silent at the 20/hour cap with no notice and double-answered a burst. Cap 60 with a notice in the notes group, one turn per group at a time, standing rules from the notes group always in the prompt.
+- 9 Dec 2026 (her ask): hand-off notes, the hourly cap notice and the out-of-credit notice go to Blue Onyx Notes, not Saved Messages.

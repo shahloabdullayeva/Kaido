@@ -1109,9 +1109,9 @@ The manual PDF is served from `uploads/learn/Fleet_From_Scratch.pdf` at `/learn/
 photos and text is read together, then reads the last 40 messages, the new photos, 4 frames from each video and a
 transcript of voice and video sound (faster-whisper "small", local). Claude (`HELPER_MODEL`, default
 claude-opus-5-5) decides: reply, stay quiet, or hand off. Hand-offs (shops, towing, money, approvals, loads, pay,
-a sincere "are you a bot", anything unsafe) get at most a short holding line in the group and a note in her Saved
-Messages. It never answers bots, pauses `HELPER_PAUSE_MINUTES` (10) in a group after she writes there herself, and
-sends at most `HELPER_MAX_PER_HOUR` (60) messages per group an hour (when it hits that it says so once in the notes group). Turns in one group run one at a time, so a burst never gets two answers.
+a sincere "are you a bot", anything unsafe) get at most a short holding line in the group and a note in her notes group
+(Saved Messages if no notes group is set). It never answers bots, pauses `HELPER_PAUSE_MINUTES` (10) in a group after she writes there herself, and
+sends at most `HELPER_MAX_PER_HOUR` (60) messages per group an hour (when it hits that it says so once in the notes group, and the same for an empty Anthropic balance). Turns in one group run one at a time, so a burst never gets two answers.
 
 Knowledge: before diagnosing it calls a `search_knowledge` tool (`app/helper_knowledge.py`, BM25 over the
 Learn markdown split by heading and issue card, plus `helper_notes`). Results come back with up to 3 reference
