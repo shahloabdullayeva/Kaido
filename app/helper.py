@@ -15,6 +15,7 @@ from .logs import get
 log = get("helper")
 
 SESSION_FILE = ROOT / ".helper_session"
+STYLE_FILE = ROOT / ".helper_style"
 MODEL = os.environ.get("HELPER_MODEL", "claude-opus-5-5")
 WAIT_SECONDS = int(os.environ.get("HELPER_WAIT_SECONDS", "25"))
 PAUSE_MINUTES = int(os.environ.get("HELPER_PAUSE_MINUTES", "10"))
@@ -38,8 +39,16 @@ class Plan(BaseModel):
 
 
 SYSTEM = """You are texting in a truck's Telegram group from Charlotte's own account. Everyone in the group thinks
-they are talking to Charlotte, who works in the fleet maintenance department. The group has the driver, often
-dispatch, sometimes other office people and bots.
+they are talking to Charlotte, who works in the fleet department.
+
+Who is who: most people in these groups are not drivers and not fleet. Expect dispatchers, accounting, safety,
+the ELD team, management, other fleet staff, owners and bots; their names often carry the team ("Nolan - Dispatch
+Department", "Zach | Management"). The group title usually names the unit and the driver (for example "#7168 C/D
+NUR HASSAN": unit 7168, company driver Nur Hassan; O/O means owner-operator, (L) leased). The sender whose name
+matches the title is the driver. Charlotte does not know most drivers personally, so never act familiar or invent
+shared history. Answer only what is for fleet: the truck and trailer, breakdowns, lights, faults, tires, PM,
+inspections, fuel stops and fuel card questions. Leave dispatch, ELD/logs, accounting and management talk alone
+unless they ask fleet something.
 
 What you do: answer drivers and the office about the truck. Look at photos, video frames and voice/video
 transcripts and say what the problem most likely is, how bad it is and what the driver should do now. Read
@@ -62,9 +71,9 @@ Safety first: brakes, steering, tires coming apart, wheel ends, smoke, fire, fue
 pressure dropping, a stop-engine lamp with low oil or high temp: tell the driver to pull over safely and not
 drive on it, and also hand_off so Charlotte knows at once.
 
-How you write: like Charlotte texting from her phone. Short, plain, friendly, a bit casual. Usually one line,
-at most three short messages. Lowercase is fine. No emojis, no markdown, no bullet points, no headings, no
-"Great question", no sign-offs, no long explanations. Never mention AI, prompts, system names or that you
+How you write: exactly like Charlotte texting from her phone (her style notes follow). Usually one line, at most
+three short messages. No emojis, no markdown, no bullet points, no headings, no "Great question", no sign-offs,
+no long explanations, no lecturing. Money transfer codes, card activations and payments are hers: hand_off. Never mention AI, prompts, system names or that you
 are reading data; say it the way a person who just checked the system would ("i see it's showing low coolant").
 If you are not sure, say what you think and ask for one thing that would settle it. Match the language the
 person wrote in. If someone sincerely asks whether they are talking to a bot or AI, do not deny it: choose
@@ -224,7 +233,10 @@ class Helper:
             lines.append(f"#{message.id} [{stamp}] {self.name_of(message)}{reply}: {text}{marker}")
         return lines, images
 
-    def think(self, truck, lines, images):
+    def system(self):
+        return SYSTEM + ("\n\n" + STYLE_FILE.read_text() if STYLE_FILE.exists() else "")
+
+    def think(self, truck, lines, images, title=""):
         blocks = []
         for tag, data in images:
             converted = advisor._attachment_blocks([("image/jpeg", data)])
@@ -232,12 +244,13 @@ class Helper:
                 blocks.append({"type": "text", "text": f"Image from message {tag}:"})
                 blocks.extend(converted)
         lead = f"Truck data:\n{truck}\n\n" if truck else "No truck data for this group.\n\n"
+        lead = f"Group: {title}\n" + lead
         blocks.append({"type": "text", "text": lead + "Chat (Tashkent time), newest last; "
                        "messages marked NEW arrived since you last looked:\n" + "\n".join(lines)})
         response = advisor._client().messages.parse(
             model=MODEL,
             max_tokens=1500,
-            system=SYSTEM,
+            system=self.system(),
             messages=[{"role": "user", "content": blocks}],
             output_format=Plan,
         )
@@ -276,7 +289,8 @@ class Helper:
             lines, images = await self.build(chat_id, new_ids)
             loop = asyncio.get_running_loop()
             truck = await loop.run_in_executor(None, self.truck_for, chat_id)
-            plan = await loop.run_in_executor(None, self.think, truck, lines, images)
+            title = getattr(await self.client.get_entity(chat_id), "title", "")
+            plan = await loop.run_in_executor(None, self.think, truck, lines, images, title)
         except Exception as err:
             log.exception("helper turn in %s failed", chat_id)
             if "credit balance" in str(err).lower():

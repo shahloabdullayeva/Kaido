@@ -10,3 +10,4 @@ scratchpad/
 models/
 .helper_session
 .helper_login
+.helper_style
