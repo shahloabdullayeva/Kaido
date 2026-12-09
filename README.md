@@ -1111,7 +1111,7 @@ transcript of voice and video sound (faster-whisper "small", local). Claude (`HE
 claude-opus-5-5) decides: reply, stay quiet, or hand off. Hand-offs (shops, towing, money, approvals, loads, pay,
 a sincere "are you a bot", anything unsafe) get at most a short holding line in the group and a note in her Saved
 Messages. It never answers bots, pauses `HELPER_PAUSE_MINUTES` (10) in a group after she writes there herself, and
-sends at most `HELPER_MAX_PER_HOUR` (20) messages per group.
+sends at most `HELPER_MAX_PER_HOUR` (60) messages per group an hour (when it hits that it says so once in the notes group). Turns in one group run one at a time, so a burst never gets two answers.
 
 Knowledge: before diagnosing it calls a `search_knowledge` tool (`app/helper_knowledge.py`, BM25 over the
 Learn markdown split by heading and issue card, plus `helper_notes`). Results come back with up to 3 reference
@@ -1127,7 +1127,7 @@ guide and earlier notes and answers once in the group: "noted", a correction ask
 clarifying question; nothing for plain answers. Her replies are saved too, tied to the note they answer. History
 read on start is learned silently. She can also give orders there: `send_to_group` (only `HELPER_GROUPS`, in her style) and
 `set_reminder` (`helper_reminders`, posted back in the notes group, checked every 20 s). `set_pace` turns whatever she writes ("asap", "reply in 40 sec", "like a human") into a wait range, typing speed and typing cap, stored as JSON in `helper_settings.pace`. Instruction messages are
-removed from the notes. Messages the helper itself sends never count as her typing, so they do not pause it.
+removed from the notes. Standing rules she writes there ("you don't have to answer every message") become `kind = 'rule'` notes that go into every truck-group prompt, above the style notes. Messages the helper itself sends never count as her typing, so they do not pause it.
 
 Truck data is optional: when `HELPER_USE_KAIDO=1` and the group is a truck group in Kaido, the truck's faults,
 position, service status and work orders go to Claude; otherwise it works from the chat alone, so it can run for

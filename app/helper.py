@@ -19,7 +19,7 @@ SESSION_FILE = ROOT / ".helper_session"
 STYLE_FILE = ROOT / ".helper_style"
 MODEL = os.environ.get("HELPER_MODEL", "claude-opus-5-5")
 PAUSE_MINUTES = int(os.environ.get("HELPER_PAUSE_MINUTES", "10"))
-MAX_PER_HOUR = int(os.environ.get("HELPER_MAX_PER_HOUR", "20"))
+MAX_PER_HOUR = int(os.environ.get("HELPER_MAX_PER_HOUR", "60"))
 USE_KAIDO = os.environ.get("HELPER_USE_KAIDO", "1") == "1"
 HISTORY = 40
 NOTE_MODEL = os.environ.get("HELPER_NOTE_MODEL", "claude-sonnet-5-5")
@@ -134,6 +134,7 @@ class Review(BaseModel):
     message: str
     reply_to: int
     instruction_ids: List[int]
+    rule_ids: List[int]
 
 
 REVIEW_SYSTEM = """This is Charlotte's private notes group. She posts what she wants her fleet helper to know: facts,
@@ -153,7 +154,10 @@ Then call answer with one of:
 She may also give you instructions here. Send a message to a group with send_to_group (only the groups it lists;
 for any other group say it is test group only for now). Write the text the way she texts. Set reminders with
 set_reminder. When she says you answer too fast, too slow, or to be more human, use set_pace. Anything else you cannot do, say so in one line. Put the ids of every message that is not knowledge
-(instructions, greetings, test messages, chatter) in instruction_ids so they are not kept as notes.
+(instructions, greetings, test messages, chatter) in instruction_ids so they are not kept as notes. Put the ids
+of standing rules about how you should behave or answer in truck groups ("you don't have to answer every
+message", "when someone asks for an update say we are checking") in rule_ids: those are applied to every reply
+from now on. A message can be both an order now and a rule.
 One message for the whole batch, a few short lines at most, no emojis, no markdown. reply_to: the id of the
 message you are talking about, or 0. Guide topics: {topics}."""
 
@@ -193,6 +197,8 @@ class Helper:
         self.own = set()
         self.own_texts = set()
         self.titles = {}
+        self.locks = {}
+        self.capped = {}
         self.loop = None
         self.feed_new = []
         self.feed_timer = None
@@ -337,8 +343,13 @@ class Helper:
         return lines, images
 
     def system(self):
+        from .db import rows
         text = SYSTEM.replace("{topics}", helper_knowledge.index())
-        return text + ("\n\n" + STYLE_FILE.read_text() if STYLE_FILE.exists() else "")
+        text += ("\n\n" + STYLE_FILE.read_text() if STYLE_FILE.exists() else "")
+        rules = rows("select text from helper_notes where kind = 'rule' order by message_id")
+        if rules:
+            text += "\n\nCharlotte's own rules for you (they override everything above):\n" + "\n".join(f"- {rule['text']}" for rule in rules)
+        return text
 
     def looked_up(self, query):
         found = helper_knowledge.search(query)
@@ -460,9 +471,25 @@ class Helper:
         low, high = pace()["wait"]
         await asyncio.sleep(random.uniform(low, high))
         self.timers.pop(chat_id, None)
+        lock = self.locks.setdefault(chat_id, asyncio.Lock())
+        async with lock:
+            await self.turn(chat_id)
+
+    async def turn(self, chat_id):
         new_ids = self.handled.pop(chat_id, [])
-        if not new_ids or not self.allowed(chat_id):
+        if not new_ids:
             return
+        if not self.allowed(chat_id):
+            log.info("chat %s skipped %s: paused or over %s messages an hour", chat_id, new_ids, MAX_PER_HOUR)
+            if self.paused_until.get(chat_id, 0) < time.time() and not self.capped.get(chat_id):
+                self.capped[chat_id] = True
+                notes = feed()
+                if notes:
+                    sent = await self.client.send_message(notes, f"I stopped answering in {self.titles.get(chat_id, chat_id)}: "
+                                                                 f"{MAX_PER_HOUR} messages in the last hour.")
+                    self.mine(notes, sent.id)
+            return
+        self.capped[chat_id] = False
         try:
             lines, images = await self.build(chat_id, new_ids)
             loop = asyncio.get_running_loop()
@@ -616,6 +643,11 @@ class Helper:
         if verdict is None:
             return
         log.info("notes review %s: %s %s", fresh, verdict.action, verdict.message)
+        if verdict.rule_ids:
+            from .db import execute
+            execute("update helper_notes set kind = 'rule', ignored = false where chat_id = %s and message_id = any(%s)",
+                    (chat_id, verdict.rule_ids))
+            verdict.instruction_ids = [item for item in verdict.instruction_ids if item not in verdict.rule_ids]
         if verdict.instruction_ids:
             from .db import execute
             execute("update helper_notes set ignored = true where chat_id = %s and message_id = any(%s)", (chat_id, verdict.instruction_ids))
