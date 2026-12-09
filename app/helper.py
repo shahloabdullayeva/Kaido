@@ -356,15 +356,17 @@ def run():
     file = logging.FileHandler(ROOT / "logs" / "helper.log", encoding="utf-8")
     file.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s", "%Y-%m-%d %H:%M:%S"))
     log.addHandler(file)
+    logging.getLogger("telethon").addHandler(file)
     log.setLevel(logging.INFO)
     chats = groups()
     if not chats:
         raise SystemExit("HELPER_GROUPS is empty.")
     api_id, api_hash = credentials()
-    client = TelegramClient(StringSession(SESSION_FILE.read_text().strip()), api_id, api_hash, **device())
-    helper = Helper(client, create_app())
+    app = create_app()
 
     async def main():
+        client = TelegramClient(StringSession(SESSION_FILE.read_text().strip()), api_id, api_hash, **device())
+        helper = Helper(client, app)
         await client.start()
         helper.me = await client.get_me()
         for chat_id in chats:
