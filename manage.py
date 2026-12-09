@@ -176,6 +176,16 @@ def cmd_google_usage(args):
     return 0
 
 
+def cmd_helper(args):
+    from app import helper
+    helper.run()
+
+
+def cmd_helper_login(args):
+    from app import helper
+    helper.login()
+
+
 def cmd_ai_spend(args):
     from app.advisor import MODEL, spent_today, spent_total
     from app.config import config
@@ -1005,6 +1015,9 @@ def main():
     cat_parser.add_argument("--kind", choices=["note", "reminder"], default="note")
     cat_parser.add_argument("message", nargs="?", help="the text; read from stdin when left out")
     cat_parser.set_defaults(func=cmd_cat)
+
+    sub.add_parser("helper", help="run the fleet helper on her Telegram account").set_defaults(func=cmd_helper)
+    sub.add_parser("helper-login", help="log the fleet helper into Telegram with a QR code").set_defaults(func=cmd_helper_login)
 
     demo = sub.add_parser("demo", help="add sample trucks, drivers, fuel and a breakdown")
     demo.add_argument("--company", required=True)

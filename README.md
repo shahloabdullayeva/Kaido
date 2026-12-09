@@ -1101,3 +1101,24 @@ The manual PDF is served from `uploads/learn/Fleet_From_Scratch.pdf` at `/learn/
 - Fuel cards show one stop at a time as a location pin plus a card with the address, price, fill and amenities; Skip deletes both and sends the next. Nothing is sent when no supported stop is in range. Groups marked fuel-only get fuel messages and nothing else. Fuel -> Fuel assistant lists every Telegram group the bot is in. Cards go only while the engine is running. One company can hold several Samsara accounts. Trucks can be Archived (hidden like Sold, listed under the Archived status filter). Pilot, Flying J and Love's first unless another stop is more than 5 cents cheaper; stations in states priced well above the median are avoided, and a fill-up card is sent before the truck crosses into one.
 - Load screenshots in a truck group are read by Claude and planned as a trip.
 - Safety events for `safety_all` companies are sent as the Samsara video with the event as caption.
+
+## Fleet helper (her Telegram account)
+
+`app/helper.py` runs on her own Telegram account (Telethon, not the bot) and answers in the groups listed in
+`HELPER_GROUPS` as if she were typing. It waits `HELPER_WAIT_SECONDS` (25) after the last message so a burst of
+photos and text is read together, then reads the last 40 messages, the new photos, 4 frames from each video and a
+transcript of voice and video sound (faster-whisper "small", local). Claude (`HELPER_MODEL`, default
+claude-opus-5-5) decides: reply, stay quiet, or hand off. Hand-offs (shops, towing, money, approvals, loads, pay,
+a sincere "are you a bot", anything unsafe) get at most a short holding line in the group and a note in her Saved
+Messages. It never answers bots, pauses `HELPER_PAUSE_MINUTES` (10) in a group after she writes there herself, and
+sends at most `HELPER_MAX_PER_HOUR` (20) messages per group.
+
+Truck data is optional: when `HELPER_USE_KAIDO=1` and the group is a truck group in Kaido, the truck's faults,
+position, service status and work orders go to Claude; otherwise it works from the chat alone, so it can run for
+groups of companies that are not in Kaido.
+
+    venv/bin/python manage.py helper-login      # QR code: Telegram > Settings > Devices > Link Desktop Device
+    systemctl enable --now kaido-helper         # deploy/kaido-helper.service
+
+The session is stored in `.helper_session` (mode 600, not in git). `HELPER_API_ID`/`HELPER_API_HASH` are her
+my.telegram.org app keys. Log: `logs/helper.log`.
