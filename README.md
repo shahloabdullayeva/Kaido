@@ -1125,7 +1125,9 @@ are kept in `uploads/helper/` and described once by `HELPER_NOTE_MODEL` (claude-
 Edits update the note, deletes remove it, and history is read on start. After she posts (25 s quiet), it checks the batch against the
 guide and earlier notes and answers once in the group: "noted", a correction asking her to confirm, or one
 clarifying question; nothing for plain answers. Her replies are saved too, tied to the note they answer. History
-read on start is learned silently.
+read on start is learned silently. She can also give orders there: `send_to_group` (only `HELPER_GROUPS`, in her style) and
+`set_reminder` (`helper_reminders`, posted back in the notes group, checked every 20 s). Instruction messages are
+removed from the notes. Messages the helper itself sends never count as her typing, so they do not pause it.
 
 Truck data is optional: when `HELPER_USE_KAIDO=1` and the group is a truck group in Kaido, the truck's faults,
 position, service status and work orders go to Claude; otherwise it works from the chat alone, so it can run for

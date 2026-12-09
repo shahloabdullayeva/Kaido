@@ -3,7 +3,7 @@ import io
 import os
 import random
 import time
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from typing import List, Literal
 
 from pydantic import BaseModel
@@ -106,9 +106,10 @@ TOOLS = [
 
 
 class Review(BaseModel):
-    action: Literal["noted", "correct", "ask", "stay_quiet"]
+    action: Literal["noted", "correct", "ask", "done", "stay_quiet"]
     message: str
     reply_to: int
+    instruction_ids: List[int]
 
 
 REVIEW_SYSTEM = """This is Charlotte's private notes group. She posts what she wants her fleet helper to know: facts,
@@ -121,10 +122,25 @@ Then call answer with one of:
   says plainly what looks wrong and what you believe is right, and asks her to confirm. Be sure before you say this.
 - ask: you cannot tell what it is for or what it means (a photo with no words you cannot place, a rule with no
   unit, a name or shop with no context). message asks one short question.
+- done: she gave you an instruction and you carried it out with send_to_group or set_reminder. message is a very
+  short confirmation ("done", "ok, will remind you at 18:49").
 - stay_quiet: she is just answering your earlier question or chatting; nothing to add.
+
+She may also give you instructions here. Send a message to a group with send_to_group (only the groups it lists;
+for any other group say it is test group only for now). Write the text the way she texts. Set reminders with
+set_reminder. Anything else you cannot do, say so in one line. Put the ids of instruction messages (not knowledge)
+in instruction_ids so they are not kept as notes.
 One message for the whole batch, a few short lines at most, no emojis, no markdown. reply_to: the id of the
 message you are talking about, or 0. Guide topics: {topics}."""
 
+ACTION_TOOLS = [
+    {"name": "send_to_group", "description": "Send a message from Charlotte's account to one group. Allowed groups: {groups}.",
+     "input_schema": {"type": "object", "properties": {"chat_id": {"type": "integer"}, "text": {"type": "string"}},
+                      "required": ["chat_id", "text"]}},
+    {"name": "set_reminder", "description": "Remind Charlotte in this notes group after some minutes.",
+     "input_schema": {"type": "object", "properties": {"minutes": {"type": "integer"}, "text": {"type": "string"}},
+                      "required": ["minutes", "text"]}},
+]
 REVIEW_TOOLS = [TOOLS[0], {"name": "answer", "description": "Your reply for this batch.",
                            "input_schema": Review.model_json_schema()}]
 
@@ -141,6 +157,8 @@ class Helper:
         self.whisper = None
         self.own = set()
         self.own_texts = set()
+        self.titles = {}
+        self.loop = None
         self.feed_new = []
         self.feed_timer = None
 
@@ -323,6 +341,27 @@ class Helper:
         found = self.decide(self.system(), blocks, TOOLS)
         return Plan.model_validate(found) if found is not None else None
 
+    def act(self, call):
+        if call.name == "search_knowledge":
+            log.info("search: %s", call.input.get("query"))
+            return self.looked_up(call.input.get("query", ""))
+        if call.name == "send_to_group":
+            chat_id, text = int(call.input.get("chat_id", 0)), (call.input.get("text") or "").strip()
+            if chat_id not in groups() or not text:
+                return "Not allowed: test group only for now."
+            asyncio.run_coroutine_threadsafe(self.say(chat_id, [text], None), self.loop).result(60)
+            log.info("sent to %s on her order: %s", chat_id, text)
+            return "Sent."
+        if call.name == "set_reminder":
+            from .db import one
+            minutes = max(1, int(call.input.get("minutes", 0)))
+            row = one("insert into helper_reminders (chat_id, due_at, text) values (%s, now() + %s * interval '1 minute', %s) "
+                      "returning due_at", (feed(), minutes, call.input.get("text", "")))
+            due = (row["due_at"] + timedelta(hours=5)).strftime("%H:%M")
+            log.info("reminder at %s: %s", due, call.input.get("text"))
+            return f"Reminder set for {due} Tashkent time."
+        return "Unknown tool."
+
     def decide(self, system, blocks, tools):
         messages = [{"role": "user", "content": blocks}]
         for round_number in range(SEARCH_ROUNDS + 1):
@@ -343,10 +382,7 @@ class Helper:
             if not calls:
                 messages.append({"role": "user", "content": "Call answer now."})
                 continue
-            results = []
-            for call in calls:
-                log.info("search: %s", call.input.get("query"))
-                results.append({"type": "tool_result", "tool_use_id": call.id, "content": self.looked_up(call.input.get("query", ""))})
+            results = [{"type": "tool_result", "tool_use_id": call.id, "content": self.act(call)} for call in calls]
             messages.append({"role": "user", "content": results})
         return None
 
@@ -364,6 +400,7 @@ class Helper:
                 continue
             async with self.client.action(chat_id, "typing"):
                 await asyncio.sleep(min(14.0, 1.5 + len(text) / 7 + random.uniform(0, 1.5)))
+            self.own_texts.add(text)
             await self.client.send_message(chat_id, text, reply_to=reply_to if first and reply_to else None)
             self.sent.setdefault(chat_id, []).append(time.time())
             first = False
@@ -495,8 +532,11 @@ class Helper:
             if converted:
                 blocks.append({"type": "text", "text": f"Picture from message {tag}:"})
                 blocks.extend(converted)
-        blocks.append({"type": "text", "text": "Notes group, newest last; NEW is what she just posted:\n" + "\n".join(lines)})
-        found = self.decide(REVIEW_SYSTEM.replace("{topics}", helper_knowledge.index()), blocks, REVIEW_TOOLS)
+        now = (datetime.now(timezone.utc) + timedelta(hours=5)).strftime("%d %b %H:%M")
+        blocks.append({"type": "text", "text": f"Now: {now} Tashkent.\nNotes group, newest last; NEW is what she just posted:\n" + "\n".join(lines)})
+        allowed = ", ".join(f"{title} (chat_id {chat_id})" for chat_id, title in self.titles.items())
+        actions = [dict(tool, description=tool["description"].replace("{groups}", allowed)) for tool in ACTION_TOOLS]
+        found = self.decide(REVIEW_SYSTEM.replace("{topics}", helper_knowledge.index()), blocks, REVIEW_TOOLS[:1] + actions + REVIEW_TOOLS[1:])
         return Review.model_validate(found) if found is not None else None
 
     async def review(self, chat_id):
@@ -525,6 +565,9 @@ class Helper:
         if verdict is None:
             return
         log.info("notes review %s: %s %s", fresh, verdict.action, verdict.message)
+        if verdict.instruction_ids:
+            from .db import execute
+            execute("delete from helper_notes where chat_id = %s and message_id = any(%s)", (chat_id, verdict.instruction_ids))
         if verdict.action != "stay_quiet" and verdict.message.strip():
             self.own_texts.add(verdict.message.strip())
             async with self.client.action(chat_id, "typing"):
@@ -532,6 +575,20 @@ class Helper:
             sent = await self.client.send_message(chat_id, verdict.message.strip(),
                                                   reply_to=verdict.reply_to if verdict.reply_to in fresh else None)
             self.own.add(sent.id)
+
+    async def reminders(self):
+        from .db import execute, rows
+        while True:
+            try:
+                for item in rows("select id, chat_id, text from helper_reminders where sent_at is null and due_at <= now()"):
+                    execute("update helper_reminders set sent_at = now() where id = %s", (item["id"],))
+                    text = f"reminder: {item['text']}"
+                    self.own_texts.add(text)
+                    sent = await self.client.send_message(item["chat_id"], text)
+                    self.own.add(sent.id)
+            except Exception:
+                log.exception("reminders failed")
+            await asyncio.sleep(20)
 
     async def on_feed_deleted(self, event):
         from .db import execute
@@ -551,6 +608,8 @@ class Helper:
     async def on_message(self, event):
         chat_id = event.chat_id
         if chat_id == feed():
+            return
+        if event.out and (event.message.message or "").strip() in self.own_texts:
             return
         if event.out:
             self.paused_until[chat_id] = time.time() + PAUSE_MINUTES * 60
@@ -612,8 +671,9 @@ def run():
         helper = Helper(client, app)
         await client.start()
         helper.me = await client.get_me()
+        helper.loop = asyncio.get_running_loop()
         for chat_id in chats:
-            await client.get_entity(chat_id)
+            helper.titles[chat_id] = getattr(await client.get_entity(chat_id), "title", str(chat_id))
         client.add_event_handler(helper.on_message, events.NewMessage(chats=list(chats)))
         notes = feed()
         if notes:
@@ -622,6 +682,7 @@ def run():
             client.add_event_handler(helper.on_feed, events.MessageEdited(chats=[notes]))
             client.add_event_handler(helper.on_feed_deleted, events.MessageDeleted(chats=[notes]))
             asyncio.ensure_future(helper.backfill(notes))
+            asyncio.ensure_future(helper.reminders())
         log.info("helper up as %s in %s", helper.me.id, sorted(chats))
         await client.run_until_disconnected()
 

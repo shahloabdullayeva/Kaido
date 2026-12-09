@@ -1967,3 +1967,12 @@ create table if not exists helper_notes (
   created_at timestamptz not null default now(),
   unique (chat_id, message_id)
 );
+
+create table if not exists helper_reminders (
+  id bigserial primary key,
+  chat_id bigint not null,
+  due_at timestamptz not null,
+  text text not null,
+  sent_at timestamptz,
+  created_at timestamptz not null default now()
+);

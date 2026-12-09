@@ -381,3 +381,4 @@ rather than an empty map.
 - 9 Dec 2026: style learned from her own messages in 34 groups (15 Nov-8 Dec) into .helper_style; roles taught (most group members are office, not drivers; she knows few drivers). Started kaido-helper on the test group with her yes.
 - 9 Dec 2026 (her ask: "it has to know everything in kaido's learn page ... and more! visually lots of stuff"): helper got a search tool over Learn (560 chunks, pictures, lamp sheet) and her notes group (HELPER_FEED, not set until she makes the group). Whole-guide-in-prompt was rejected on cost (~$0.30 a reply).
 - 9 Dec 2026 (her ask): the notes group now answers her: noted / correction / clarifying question, once per batch.
+- 9 Dec 2026: notes group takes orders (send to the test group, reminders); fixed the helper's own sends pausing it.
