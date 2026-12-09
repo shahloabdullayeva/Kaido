@@ -387,3 +387,4 @@ rather than an empty map.
 - 9 Dec 2026: test group went silent at the 20/hour cap with no notice and double-answered a burst. Cap 60 with a notice in the notes group, one turn per group at a time, standing rules from the notes group always in the prompt.
 - 9 Dec 2026 (her ask): hand-off notes, the hourly cap notice and the out-of-credit notice go to Blue Onyx Notes, not Saved Messages.
 - 9 Dec 2026 (her asks): never reveals it is a bot (bot questions go silent + note to her; I declined having it claim to be human), notes as Unit/Issue/Todo, one note per group replaced on update, saved-shop suggestions with map links. Resent the 5831 note to Blue Onyx Notes after she deleted the Saved Messages copies.
+- 9 Dec 2026 (her asks): what she reports in Blue Onyx Notes is relayed to the truck group and the note rewritten; notes may be long and detailed (driver messages stay short).

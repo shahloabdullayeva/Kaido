@@ -133,10 +133,11 @@ driver's pin or address in the chat, or the truck's last position) and put the b
 note_for_charlotte for her to call: name, phone (or the map link, which shows the phone), miles away, and why. Tell the driver only a holding
 line such as "checking shops near you".
 
-note_for_charlotte is laid out the way Charlotte wants, short lines, Telegram **bold** labels, no emojis, no
-paragraphs:
+note_for_charlotte is laid out the way Charlotte wants, Telegram **bold** labels, no emojis, one point per line.
+It can be as long as it needs: put in every detail that helps her (readings, codes, what the driver checked and
+said, photos seen, location, times):
 **Unit <unit number from the group title>**
-**Issue:** what is wrong and what we know, in one or two short lines
+**Issue:** what is wrong and everything we know
 **Todo:** what she needs to do, one line each (call which shop with miles and phone or map link, what to tell
 the driver, other open items on this truck)
 It is one message per group that you keep up to date: when your earlier note is shown below,
@@ -187,6 +188,13 @@ Then call answer with one of:
   short confirmation ("done", "ok, will remind you at 18:49").
 - stay_quiet: she is just answering your earlier question or chatting; nothing to add.
 
+When she tells you what she did or decided for a truck (called a shop, roadside or tow is coming with an ETA,
+repair approved, parts ordered, the driver can roll, go to this shop), tell that truck's group right away with
+send_to_group, in her voice, short ("roadside is on the way, about 1h", "you can go to this shop, they're
+waiting for you" plus the address), unless she says not to tell the driver. Then rewrite that truck's note with
+update_note so it shows what is done and what is still to do. Work out the truck from her reply (a reply to one
+of your notes points to it), the unit number she writes, or the open notes below; ask if it is unclear.
+
 She may also give you instructions here. Send a message to a group with send_to_group (only the groups it lists;
 for any other group say it is test group only for now). Write the text the way she texts. Set reminders with
 set_reminder. When she says you answer too fast, too slow, or to be more human, use set_pace. Anything else you cannot do, say so in one line. Put the ids of every message that is not knowledge
@@ -212,6 +220,11 @@ ACTION_TOOLS = [
                                                        "chars_per_second": {"type": "number"}, "cap": {"type": "number"},
                                                        "her_words": {"type": "string"}},
                       "required": ["min_wait", "max_wait", "chars_per_second", "cap", "her_words"]}},
+    {"name": "update_note",
+     "description": "Replace your note about one truck group with an updated one (same layout: **Unit**, **Issue:**, "
+                    "**Todo:**). The old note is deleted and the new one sent. chat_id is one of the allowed groups.",
+     "input_schema": {"type": "object", "properties": {"chat_id": {"type": "integer"}, "note": {"type": "string"}},
+                      "required": ["chat_id", "note"]}},
     {"name": "set_reminder", "description": "Remind Charlotte in this notes group after some minutes.",
      "input_schema": {"type": "object", "properties": {"minutes": {"type": "integer"}, "text": {"type": "string"}},
                       "required": ["minutes", "text"]}},
@@ -460,6 +473,12 @@ class Helper:
                        on conflict (key) do update set value = excluded.value, updated_at = now()""", (json.dumps(chosen),))
             log.info("pace now %s", chosen)
             return "Pace now: " + describe_pace(chosen)
+        if call.name == "update_note":
+            chat_id = int(call.input.get("chat_id", 0))
+            if chat_id not in groups():
+                return "Not one of the allowed groups."
+            asyncio.run_coroutine_threadsafe(self.tell_charlotte(chat_id, call.input.get("note", "")), self.loop).result(60)
+            return "Note updated."
         if call.name == "set_reminder":
             from .db import one
             minutes = max(1, int(call.input.get("minutes", 0)))
@@ -644,6 +663,8 @@ class Helper:
         if message.reply_to_msg_id:
             about = one("select left(coalesce(nullif(text, ''), description), 120) as about from helper_notes "
                         "where chat_id = %s and message_id = %s", (message.chat_id, message.reply_to_msg_id))
+            if about and not about["about"]:
+                text = f"(replying to message #{message.reply_to_msg_id}) {text}".strip()
             if about and about["about"]:
                 about["about"] = re.sub(r"^\(about: .*?\)\s*", "", about["about"])
                 text = f"(about: {about['about']}) {text}".strip()
@@ -711,7 +732,9 @@ class Helper:
                 blocks.append({"type": "text", "text": f"Picture from message {tag}:"})
                 blocks.extend(converted)
         now = (datetime.now(timezone.utc) + timedelta(hours=5)).strftime("%d %b %H:%M")
-        blocks.append({"type": "text", "text": f"Now: {now} Tashkent.\nNotes group, newest last; NEW is what she just posted:\n" + "\n".join(lines)})
+        open_notes = "".join(f"\nGroup {title} (chat_id {chat_id}), your note is message #{note['id']}:\n{note['text']}\n"
+                             for chat_id, title in self.titles.items() for note in [last_note(chat_id)] if note)
+        blocks.append({"type": "text", "text": f"Now: {now} Tashkent.\nOpen notes:{open_notes or ' none'}\n\nNotes group, newest last; NEW is what she just posted:\n" + "\n".join(lines)})
         allowed = ", ".join(f"{title} (chat_id {chat_id})" for chat_id, title in self.titles.items())
         current = describe_pace(pace())
         actions = [dict(tool, description=tool["description"].replace("{groups}", allowed).replace("{pace}", current))
