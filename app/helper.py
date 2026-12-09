@@ -2,6 +2,7 @@ import asyncio
 import io
 import os
 import random
+import re
 import time
 from datetime import datetime, timedelta, timezone
 from typing import List, Literal
@@ -468,6 +469,7 @@ class Helper:
             about = one("select left(coalesce(nullif(text, ''), description), 120) as about from helper_notes "
                         "where chat_id = %s and message_id = %s", (message.chat_id, message.reply_to_msg_id))
             if about and about["about"]:
+                about["about"] = re.sub(r"^\(about: .*?\)\s*", "", about["about"])
                 text = f"(about: {about['about']}) {text}".strip()
         if message.forward and message.forward.chat and getattr(message.forward.chat, "title", None):
             text = f"(forwarded from {message.forward.chat.title}) {text}".strip()
@@ -548,7 +550,7 @@ class Helper:
             return
         lines, images = [], []
         for note in rows("""select message_id, kind, text, description, media_path from helper_notes where chat_id = %s
-                            order by message_id desc limit 20""", (chat_id,))[::-1]:
+                            and (not ignored or message_id = any(%s)) order by message_id desc limit 20""", (chat_id, fresh))[::-1]:
             mark = " <- NEW" if note["message_id"] in fresh else ""
             body = " ".join(part for part in [f"[{note['kind']}]" if note["kind"] != "text" else "", note["text"],
                                               f"(what the picture shows: {note['description']})" if note["description"] else ""] if part)
@@ -567,14 +569,20 @@ class Helper:
         log.info("notes review %s: %s %s", fresh, verdict.action, verdict.message)
         if verdict.instruction_ids:
             from .db import execute
-            execute("delete from helper_notes where chat_id = %s and message_id = any(%s)", (chat_id, verdict.instruction_ids))
+            execute("update helper_notes set ignored = true where chat_id = %s and message_id = any(%s)", (chat_id, verdict.instruction_ids))
         if verdict.action != "stay_quiet" and verdict.message.strip():
             self.own_texts.add(verdict.message.strip())
             async with self.client.action(chat_id, "typing"):
                 await asyncio.sleep(min(8.0, 1.0 + len(verdict.message) / 10))
             sent = await self.client.send_message(chat_id, verdict.message.strip(),
                                                   reply_to=verdict.reply_to if verdict.reply_to in fresh else None)
-            self.own.add(sent.id)
+            self.mine(chat_id, sent.id)
+
+    def mine(self, chat_id, message_id):
+        from .db import execute
+        self.own.add(message_id)
+        execute("""insert into helper_notes (chat_id, message_id, kind, ignored) values (%s, %s, 'own', true)
+                   on conflict (chat_id, message_id) do update set ignored = true""", (chat_id, message_id))
 
     async def reminders(self):
         from .db import execute, rows
@@ -585,7 +593,7 @@ class Helper:
                     text = f"reminder: {item['text']}"
                     self.own_texts.add(text)
                     sent = await self.client.send_message(item["chat_id"], text)
-                    self.own.add(sent.id)
+                    self.mine(item["chat_id"], sent.id)
             except Exception:
                 log.exception("reminders failed")
             await asyncio.sleep(20)

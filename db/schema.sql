@@ -1976,3 +1976,5 @@ create table if not exists helper_reminders (
   sent_at timestamptz,
   created_at timestamptz not null default now()
 );
+
+alter table helper_notes add column if not exists ignored boolean not null default false;

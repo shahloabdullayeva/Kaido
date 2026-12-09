@@ -69,7 +69,7 @@ def note_chunks():
     return [{"source": f"Charlotte's note #{note['id']}", "text": "\n".join(part for part in [note["text"], note["description"]] if part),
              "pictures": [(note["media_path"], note["text"][:120] or "her picture")] if note["media_path"] else [],
              "note": True}
-            for note in rows("select id, text, description, media_path from helper_notes order by id")]
+            for note in rows("select id, text, description, media_path from helper_notes where not ignored order by id")]
 
 
 def search(query, limit=6):
