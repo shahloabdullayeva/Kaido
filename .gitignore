@@ -9,3 +9,4 @@ uploads/
 scratchpad/
 models/
 .helper_session
+.helper_login

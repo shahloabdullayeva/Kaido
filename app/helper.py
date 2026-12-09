@@ -341,35 +341,54 @@ def run():
     asyncio.run(main())
 
 
-def login():
-    import getpass
-    import qrcode
+PENDING_FILE = ROOT / ".helper_login"
+
+
+def login(phone=None, code=None, password=None):
+    import json
     from telethon import TelegramClient
     from telethon.errors import SessionPasswordNeededError
     from telethon.sessions import StringSession
     api_id, api_hash = credentials()
+    password = password or os.environ.get("HELPER_2FA")
 
-    async def main():
-        client = TelegramClient(StringSession(), api_id, api_hash)
-        await client.connect()
-        pending = await client.qr_login()
-        while True:
-            code = qrcode.QRCode()
-            code.add_data(pending.url)
-            print("\nTelegram > Settings > Devices > Link Desktop Device, then scan:\n")
-            code.print_ascii(invert=True)
-            try:
-                await pending.wait(timeout=60)
-                break
-            except SessionPasswordNeededError:
-                await client.sign_in(password=os.environ.get("HELPER_2FA") or getpass.getpass("Two-step password: "))
-                break
-            except asyncio.TimeoutError:
-                await pending.recreate()
+    async def save(client):
         me = await client.get_me()
         SESSION_FILE.write_text(client.session.save())
         SESSION_FILE.chmod(0o600)
-        print(f"\nLogged in as {me.first_name} (id {me.id}).")
+        PENDING_FILE.unlink(missing_ok=True)
+        print(f"Logged in as {me.first_name} (id {me.id}).")
+
+    async def main():
+        if phone:
+            client = TelegramClient(StringSession(), api_id, api_hash)
+            await client.connect()
+            sent = await client.send_code_request(phone)
+            PENDING_FILE.write_text(json.dumps({"phone": phone, "hash": sent.phone_code_hash, "session": client.session.save()}))
+            PENDING_FILE.chmod(0o600)
+            print("Code sent to your Telegram app. Now run: manage.py helper-login --code 12345")
+        elif code:
+            if not PENDING_FILE.exists():
+                raise SystemExit("Run manage.py helper-login --phone +998... first.")
+            pending = json.loads(PENDING_FILE.read_text())
+            client = TelegramClient(StringSession(pending["session"]), api_id, api_hash)
+            await client.connect()
+            try:
+                await client.sign_in(pending["phone"], code.replace(" ", "").replace("-", ""), phone_code_hash=pending["hash"])
+            except SessionPasswordNeededError:
+                if not password:
+                    PENDING_FILE.write_text(json.dumps(dict(pending, session=client.session.save())))
+                    raise SystemExit("Two-step password needed. Run: manage.py helper-login --password 'yourpassword'")
+                await client.sign_in(password=password)
+            await save(client)
+        elif password:
+            pending = json.loads(PENDING_FILE.read_text())
+            client = TelegramClient(StringSession(pending["session"]), api_id, api_hash)
+            await client.connect()
+            await client.sign_in(password=password)
+            await save(client)
+        else:
+            raise SystemExit("Use --phone first, then --code.")
         await client.disconnect()
 
     asyncio.run(main())

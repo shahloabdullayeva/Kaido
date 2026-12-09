@@ -183,7 +183,7 @@ def cmd_helper(args):
 
 def cmd_helper_login(args):
     from app import helper
-    helper.login()
+    helper.login(args.phone, args.code, args.password)
 
 
 def cmd_ai_spend(args):
@@ -1017,7 +1017,11 @@ def main():
     cat_parser.set_defaults(func=cmd_cat)
 
     sub.add_parser("helper", help="run the fleet helper on her Telegram account").set_defaults(func=cmd_helper)
-    sub.add_parser("helper-login", help="log the fleet helper into Telegram with a QR code").set_defaults(func=cmd_helper_login)
+    hlogin = sub.add_parser("helper-login", help="log the fleet helper into Telegram: --phone, then --code")
+    hlogin.add_argument("--phone")
+    hlogin.add_argument("--code")
+    hlogin.add_argument("--password")
+    hlogin.set_defaults(func=cmd_helper_login)
 
     demo = sub.add_parser("demo", help="add sample trucks, drivers, fuel and a breakdown")
     demo.add_argument("--company", required=True)
