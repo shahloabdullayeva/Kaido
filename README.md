@@ -1113,6 +1113,17 @@ a sincere "are you a bot", anything unsafe) get at most a short holding line in 
 Messages. It never answers bots, pauses `HELPER_PAUSE_MINUTES` (10) in a group after she writes there herself, and
 sends at most `HELPER_MAX_PER_HOUR` (20) messages per group.
 
+Knowledge: before diagnosing it calls a `search_knowledge` tool (`app/helper_knowledge.py`, BM25 over the
+Learn markdown split by heading and issue card, plus `helper_notes`). Results come back with up to 3 reference
+pictures; Learn SVGs are pre-rendered to PNG by `manage.py helper-prepare` into `models/helper/`, which also
+builds a labelled dash-lamp sheet sent along whenever a driver posts a photo, and a tire-wear sheet. Her notes
+rank above the guide.
+
+Notes group: `HELPER_FEED` is a chat id where she posts knowledge. Nothing is ever sent there. Every text,
+forward, photo, video (frames + transcript), voice note, PDF or text file becomes a `helper_notes` row; pictures
+are kept in `uploads/helper/` and described once by `HELPER_NOTE_MODEL` (claude-sonnet-5-5) so they can be found.
+Edits update the note, deletes remove it, and history is read on start.
+
 Truck data is optional: when `HELPER_USE_KAIDO=1` and the group is a truck group in Kaido, the truck's faults,
 position, service status and work orders go to Claude; otherwise it works from the chat alone, so it can run for
 groups of companies that are not in Kaido.

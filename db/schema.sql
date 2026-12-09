@@ -1954,3 +1954,16 @@ create table if not exists admin_chat (
 create index if not exists admin_chat_idx on admin_chat (chat_id, id desc);
 
 alter table fuel_offers add column if not exists refuel_at timestamptz;
+
+create table if not exists helper_notes (
+  id bigserial primary key,
+  chat_id bigint not null,
+  message_id bigint not null,
+  grouped_id bigint,
+  kind text not null,
+  text text not null default '',
+  description text not null default '',
+  media_path text,
+  created_at timestamptz not null default now(),
+  unique (chat_id, message_id)
+);

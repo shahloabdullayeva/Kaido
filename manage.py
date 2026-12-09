@@ -181,6 +181,11 @@ def cmd_helper(args):
     helper.run()
 
 
+def cmd_helper_prepare(args):
+    from app import helper_knowledge
+    print(f"{helper_knowledge.prepare()} pictures rendered")
+
+
 def cmd_helper_login(args):
     from app import helper
     helper.login(args.phone, args.code, args.password)
@@ -1017,6 +1022,7 @@ def main():
     cat_parser.set_defaults(func=cmd_cat)
 
     sub.add_parser("helper", help="run the fleet helper on her Telegram account").set_defaults(func=cmd_helper)
+    sub.add_parser("helper-prepare", help="render Learn pictures and lamp/wear sheets for the fleet helper").set_defaults(func=cmd_helper_prepare)
     hlogin = sub.add_parser("helper-login", help="log the fleet helper into Telegram: QR code, or --phone then --code")
     hlogin.add_argument("--phone")
     hlogin.add_argument("--code")

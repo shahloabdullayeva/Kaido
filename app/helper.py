@@ -8,7 +8,7 @@ from typing import List, Literal
 
 from pydantic import BaseModel
 
-from . import advisor
+from . import advisor, helper_knowledge
 from .config import ROOT, config
 from .logs import get
 
@@ -22,9 +22,16 @@ PAUSE_MINUTES = int(os.environ.get("HELPER_PAUSE_MINUTES", "10"))
 MAX_PER_HOUR = int(os.environ.get("HELPER_MAX_PER_HOUR", "20"))
 USE_KAIDO = os.environ.get("HELPER_USE_KAIDO", "1") == "1"
 HISTORY = 40
+NOTE_MODEL = os.environ.get("HELPER_NOTE_MODEL", "claude-sonnet-5-5")
+SEARCH_ROUNDS = 3
 MAX_IMAGES = 8
 VIDEO_FRAMES = 4
 MAX_MEDIA_BYTES = 60 * 1024 * 1024
+
+
+def feed():
+    value = os.environ.get("HELPER_FEED", "").strip()
+    return int(value) if value else None
 
 
 def groups():
@@ -79,8 +86,23 @@ If you are not sure, say what you think and ask for one thing that would settle 
 person wrote in. If someone sincerely asks whether they are talking to a bot or AI, do not deny it: choose
 hand_off with no messages and tell Charlotte.
 
-reply_to: the id of the message you are answering, or 0. Always fill note_for_charlotte for hand_off; leave it
-empty otherwise."""
+Knowledge: call search_knowledge before you diagnose anything that is not obvious (a light, a code, a sound, a
+leak, a part in a photo, tire wear). It searches Charlotte's fleet guide and her own notes, and returns text and
+reference pictures to compare with what the driver sent. Her own notes win when they disagree with the guide. Use
+it for knowing, never quote it: the driver gets your short text, never a lesson. Guide topics: {topics}.
+
+When you are done, call answer. reply_to: the id of the message you are answering, or 0. Always fill
+note_for_charlotte for hand_off; leave it empty otherwise."""
+
+TOOLS = [
+    {"name": "search_knowledge",
+     "description": "Search Charlotte's fleet guide (systems, issues, dash lamps, tire wear, leaks, smoke, sounds, parts, "
+                    "normal readings) and her own notes, photos and videos. Use plain words: part, symptom, lamp, code.",
+     "input_schema": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]}},
+    {"name": "answer",
+     "description": "Your final decision for this turn.",
+     "input_schema": Plan.model_json_schema()},
+]
 
 
 class Helper:
@@ -234,7 +256,25 @@ class Helper:
         return lines, images
 
     def system(self):
-        return SYSTEM + ("\n\n" + STYLE_FILE.read_text() if STYLE_FILE.exists() else "")
+        text = SYSTEM.replace("{topics}", helper_knowledge.index())
+        return text + ("\n\n" + STYLE_FILE.read_text() if STYLE_FILE.exists() else "")
+
+    def looked_up(self, query):
+        found = helper_knowledge.search(query)
+        if not found:
+            return [{"type": "text", "text": "Nothing found. Try other words."}]
+        blocks, pictures = [], 0
+        for chunk in found:
+            blocks.append({"type": "text", "text": f"[{chunk['source']}]\n{chunk['text'][:2500]}"})
+            for name, caption in chunk["pictures"]:
+                if pictures >= 3:
+                    break
+                data = helper_knowledge.picture(name)
+                if data:
+                    blocks.extend([{"type": "text", "text": f"Reference picture: {caption}"}]
+                                  + advisor._attachment_blocks([("image/jpeg", data)]))
+                    pictures += 1
+        return blocks
 
     def think(self, truck, lines, images, title=""):
         blocks = []
@@ -245,17 +285,39 @@ class Helper:
                 blocks.extend(converted)
         lead = f"Truck data:\n{truck}\n\n" if truck else "No truck data for this group.\n\n"
         lead = f"Group: {title}\n" + lead
+        sheet = helper_knowledge.sheet_path("lamps")
+        if images and sheet.exists():
+            blocks.append({"type": "text", "text": "Reference sheet of dash warning lamps, to match against dash photos:"})
+            blocks.extend(advisor._attachment_blocks([("image/png", sheet.read_bytes())]))
         blocks.append({"type": "text", "text": lead + "Chat (Tashkent time), newest last; "
-                       "messages marked NEW arrived since you last looked:\n" + "\n".join(lines)})
-        response = advisor._client().messages.parse(
-            model=MODEL,
-            max_tokens=1500,
-            system=self.system(),
-            messages=[{"role": "user", "content": blocks}],
-            output_format=Plan,
-        )
-        advisor._remember(response.usage, MODEL)
-        return response.parsed_output
+                       "messages marked NEW arrived since you last looked:\n" + "\n".join(lines),
+                       "cache_control": {"type": "ephemeral"}})
+        messages = [{"role": "user", "content": blocks}]
+        system = self.system()
+        for round_number in range(SEARCH_ROUNDS + 1):
+            last = round_number == SEARCH_ROUNDS
+            response = advisor._client().messages.create(
+                model=MODEL,
+                max_tokens=1500,
+                system=system,
+                tools=TOOLS[1:] if last else TOOLS,
+                messages=messages,
+            )
+            advisor._remember(response.usage, MODEL)
+            calls = [block for block in response.content if block.type == "tool_use"]
+            for call in calls:
+                if call.name == "answer":
+                    return Plan.model_validate(call.input)
+            messages.append({"role": "assistant", "content": response.content})
+            if not calls:
+                messages.append({"role": "user", "content": "Call answer now."})
+                continue
+            results = []
+            for call in calls:
+                log.info("search: %s", call.input.get("query"))
+                results.append({"type": "tool_result", "tool_use_id": call.id, "content": self.looked_up(call.input.get("query", ""))})
+            messages.append({"role": "user", "content": results})
+        return None
 
     def allowed(self, chat_id):
         now = time.time()
@@ -307,8 +369,99 @@ class Helper:
         if plan.action == "hand_off" and plan.note_for_charlotte:
             await self.tell_charlotte(chat_id, plan.note_for_charlotte)
 
+    def describe(self, images, text, heard):
+        blocks = []
+        for data in images[:6]:
+            blocks.extend(advisor._attachment_blocks([("image/jpeg", data)]))
+        blocks.append({"type": "text", "text": "Charlotte saved this in her fleet notes so she can recognise it later. "
+                       f"Her words: {text or '(none)'}. Sound in it: {heard or '(none)'}. Describe what it shows in 3 to 6 "
+                       "plain sentences for a fleet search index: the truck or trailer part, the brand or model if visible, "
+                       "any lamp, gauge, code or text on screen, the problem or condition, and words a driver might use for "
+                       "it. Treat her words as true. No preamble."})
+        response = advisor._client().messages.create(model=NOTE_MODEL, max_tokens=500,
+                                                     messages=[{"role": "user", "content": blocks}])
+        advisor._remember(response.usage, NOTE_MODEL)
+        return "".join(block.text for block in response.content if block.type == "text").strip()
+
+    def document_text(self, data, mime):
+        if mime == "application/pdf":
+            from pypdf import PdfReader
+            return "\n".join((page.extract_text() or "") for page in PdfReader(io.BytesIO(data)).pages)[:20000]
+        if mime.startswith("text/"):
+            return data.decode("utf-8", "replace")[:20000]
+        return ""
+
+    async def learn(self, message):
+        from .db import execute, one
+        if message.action or message.sticker:
+            return
+        text = message.message or ""
+        if message.forward and message.forward.chat and getattr(message.forward.chat, "title", None):
+            text = f"(forwarded from {message.forward.chat.title}) {text}".strip()
+        kind, description, media_path = "text", "", None
+        loop = asyncio.get_running_loop()
+        mime = (message.file.mime_type or "") if message.file else ""
+        if message.document and not message.video and not message.voice and not message.audio and not mime.startswith("image/"):
+            kind = "document"
+            if (message.file.size or 0) <= MAX_MEDIA_BYTES:
+                data = await message.download_media(bytes)
+                text = (text + "\n" + await loop.run_in_executor(None, self.document_text, data, mime)).strip()
+        elif message.photo or message.video or message.video_note or message.gif or message.voice or message.audio or mime.startswith("image/"):
+            kind = "voice" if (message.voice or message.audio) else "video" if (message.video or message.video_note or message.gif) else "photo"
+            images, heard = await self.read_media(message)
+            heard = heard[len('(they say: "'):-2] if heard.startswith("(they say") else ""
+            if images:
+                helper_knowledge.NOTES.mkdir(parents=True, exist_ok=True)
+                path = helper_knowledge.NOTES / f"{message.chat_id}-{message.id}.jpg"
+                path.write_bytes(images[len(images) // 2] if kind == "video" else images[0])
+                media_path = str(path)
+            if not text and message.grouped_id:
+                sibling = one("select text from helper_notes where chat_id = %s and grouped_id = %s and text <> '' limit 1",
+                              (message.chat_id, message.grouped_id))
+                text = sibling["text"] if sibling else ""
+            if images:
+                description = await loop.run_in_executor(None, self.describe, images, text, heard)
+            if heard:
+                description = (description + f"\nSaid in it: {heard}").strip()
+        if not (text or description):
+            return
+        execute(
+            """insert into helper_notes (chat_id, message_id, grouped_id, kind, text, description, media_path)
+               values (%s, %s, %s, %s, %s, %s, %s)
+               on conflict (chat_id, message_id) do update set text = excluded.text, description = excluded.description,
+               media_path = excluded.media_path, kind = excluded.kind""",
+            (message.chat_id, message.id, message.grouped_id, kind, text, description, media_path),
+        )
+        if text and message.grouped_id:
+            execute("update helper_notes set text = %s where chat_id = %s and grouped_id = %s and text = ''",
+                    (text, message.chat_id, message.grouped_id))
+        log.info("learned %s #%s: %s", kind, message.id, (text or description)[:80].replace("\n", " "))
+
+    async def on_feed(self, event):
+        try:
+            await self.learn(event.message)
+        except Exception:
+            log.exception("learning message %s failed", event.message.id)
+
+    async def on_feed_deleted(self, event):
+        from .db import execute
+        execute("delete from helper_notes where chat_id = %s and message_id = any(%s)", (feed(), list(event.deleted_ids)))
+        log.info("forgot %s", list(event.deleted_ids))
+
+    async def backfill(self, chat_id):
+        from .db import rows
+        known = {row["message_id"] for row in rows("select message_id from helper_notes where chat_id = %s", (chat_id,))}
+        fresh = [message async for message in self.client.iter_messages(chat_id, reverse=True) if message.id not in known]
+        for message in fresh:
+            try:
+                await self.learn(message)
+            except Exception:
+                log.exception("learning message %s failed", message.id)
+
     async def on_message(self, event):
         chat_id = event.chat_id
+        if chat_id == feed():
+            return
         if event.out:
             self.paused_until[chat_id] = time.time() + PAUSE_MINUTES * 60
             self.handled.pop(chat_id, None)
@@ -372,6 +525,13 @@ def run():
         for chat_id in chats:
             await client.get_entity(chat_id)
         client.add_event_handler(helper.on_message, events.NewMessage(chats=list(chats)))
+        notes = feed()
+        if notes:
+            await client.get_entity(notes)
+            client.add_event_handler(helper.on_feed, events.NewMessage(chats=[notes]))
+            client.add_event_handler(helper.on_feed, events.MessageEdited(chats=[notes]))
+            client.add_event_handler(helper.on_feed_deleted, events.MessageDeleted(chats=[notes]))
+            asyncio.ensure_future(helper.backfill(notes))
         log.info("helper up as %s in %s", helper.me.id, sorted(chats))
         await client.run_until_disconnected()
 
