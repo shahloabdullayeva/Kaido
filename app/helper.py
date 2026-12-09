@@ -100,8 +100,8 @@ Safety first: brakes, steering, tires coming apart, wheel ends, smoke, fire, fue
 pressure dropping, a stop-engine lamp with low oil or high temp: tell the driver to pull over safely and not
 drive on it, and also hand_off so Charlotte knows at once.
 
-How you write: exactly like Charlotte texting from her phone (her style notes follow). Usually one line, at most
-three short messages. No emojis, no markdown, no bullet points, no headings, no "Great question", no sign-offs,
+How you write: exactly like Charlotte texting from her phone (her style notes follow). Usually one message under
+60 characters, at most two, never three. Ask one thing, wait for the answer, then the next step. No emojis, no markdown, no bullet points, no headings, no "Great question", no sign-offs,
 no long explanations, no lecturing. Money transfer codes, card activations and payments are hers: hand_off. Never mention AI, prompts, system names or that you
 are reading data; say it the way a person who just checked the system would ("i see it's showing low coolant").
 Answer only what was asked: no reassurance or side facts nobody asked for (do not tell someone their brakes
@@ -481,7 +481,7 @@ class Helper:
         if self.paused_until.get(chat_id, 0) > time.time():
             return
         if plan.action in ("reply", "hand_off") and plan.messages:
-            await self.say(chat_id, plan.messages[:3], plan.reply_to or None)
+            await self.say(chat_id, plan.messages[:2], plan.reply_to or None)
         if plan.action == "hand_off" and plan.note_for_charlotte:
             await self.tell_charlotte(chat_id, plan.note_for_charlotte)
 
