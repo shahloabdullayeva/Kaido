@@ -29,12 +29,7 @@ VIDEO_FRAMES = 4
 MAX_MEDIA_BYTES = 60 * 1024 * 1024
 
 
-PACES = {
-    "fast": {"wait": (6, 10), "chars_per_second": 25, "cap": 4},
-    "quick": {"wait": (12, 12), "chars_per_second": 20, "cap": 6},
-    "human": {"wait": (25, 60), "chars_per_second": 6, "cap": 15},
-    "slow": {"wait": (60, 180), "chars_per_second": 5, "cap": 20},
-}
+DEFAULT_PACE = {"wait": [12, 12], "chars_per_second": 20, "cap": 6, "said": "default"}
 
 
 def setting(key, default=""):
@@ -44,11 +39,16 @@ def setting(key, default=""):
 
 
 def pace():
-    chosen = dict(PACES.get(setting("pace", "quick"), PACES["quick"]))
-    custom = setting("wait_seconds")
-    if custom:
-        chosen["wait"] = (int(custom), int(custom))
-    return chosen
+    import json
+    try:
+        return dict(DEFAULT_PACE, **json.loads(setting("pace", "{}")))
+    except ValueError:
+        return dict(DEFAULT_PACE)
+
+
+def describe_pace(chosen):
+    return (f"wait {chosen['wait'][0]}-{chosen['wait'][1]} s after the last message, types {chosen['chars_per_second']} "
+            f"characters a second, at most {chosen['cap']} s typing per message (her words: {chosen['said']})")
 
 
 def feed():
@@ -162,11 +162,16 @@ ACTION_TOOLS = [
      "input_schema": {"type": "object", "properties": {"chat_id": {"type": "integer"}, "text": {"type": "string"}},
                       "required": ["chat_id", "text"]}},
     {"name": "set_pace",
-     "description": "Change how fast Charlotte's helper answers in truck groups. Presets: fast (6-10 s wait, quick typing), "
-                    "quick (12 s wait), human (25-60 s wait, types at phone speed), slow (1-3 min wait). wait_seconds "
-                    "overrides the wait (0 clears it). Current: {pace}.",
-     "input_schema": {"type": "object", "properties": {"preset": {"type": "string", "enum": ["fast", "quick", "human", "slow"]},
-                                                       "wait_seconds": {"type": "integer"}}}},
+     "description": "Change how fast Charlotte's helper answers in truck groups, from whatever words she uses. You choose "
+                    "the numbers: min_wait and max_wait are seconds to wait after the last message before answering (a "
+                    "random value in between, so people can finish typing; at least 2), chars_per_second is how fast it "
+                    "types (a person on a phone types about 4 to 7, 25 is near instant), cap is the most seconds of "
+                    "typing per message. Examples: 'as soon as possible' 2/3/30/2; 'reply in 40 sec' 40/40; 'like a human' "
+                    "about 20/90/5/15, longer when it feels natural. Keep what she did not mention. Current: {pace}.",
+     "input_schema": {"type": "object", "properties": {"min_wait": {"type": "integer"}, "max_wait": {"type": "integer"},
+                                                       "chars_per_second": {"type": "number"}, "cap": {"type": "number"},
+                                                       "her_words": {"type": "string"}},
+                      "required": ["min_wait", "max_wait", "chars_per_second", "cap", "her_words"]}},
     {"name": "set_reminder", "description": "Remind Charlotte in this notes group after some minutes.",
      "input_schema": {"type": "object", "properties": {"minutes": {"type": "integer"}, "text": {"type": "string"}},
                       "required": ["minutes", "text"]}},
@@ -383,17 +388,16 @@ class Helper:
             log.info("sent to %s on her order: %s", chat_id, text)
             return "Sent."
         if call.name == "set_pace":
+            import json
             from .db import execute
-            for key, value in (("pace", call.input.get("preset")), ("wait_seconds", call.input.get("wait_seconds"))):
-                if value is None:
-                    continue
-                if key == "wait_seconds" and int(value) <= 0:
-                    execute("delete from helper_settings where key = 'wait_seconds'")
-                    continue
-                execute("""insert into helper_settings (key, value) values (%s, %s)
-                           on conflict (key) do update set value = excluded.value, updated_at = now()""", (key, str(value)))
-            log.info("pace now %s", pace())
-            return f"Pace now: {setting('pace', 'quick')}, wait {pace()['wait'][0]}-{pace()['wait'][1]} s."
+            low = max(2, int(call.input.get("min_wait", 12)))
+            high = max(low, int(call.input.get("max_wait", low)))
+            chosen = {"wait": [low, high], "chars_per_second": max(1.0, float(call.input.get("chars_per_second", 20))),
+                      "cap": max(0.5, float(call.input.get("cap", 6))), "said": (call.input.get("her_words") or "")[:200]}
+            execute("""insert into helper_settings (key, value) values ('pace', %s)
+                       on conflict (key) do update set value = excluded.value, updated_at = now()""", (json.dumps(chosen),))
+            log.info("pace now %s", chosen)
+            return "Pace now: " + describe_pace(chosen)
         if call.name == "set_reminder":
             from .db import one
             minutes = max(1, int(call.input.get("minutes", 0)))
@@ -580,8 +584,7 @@ class Helper:
         now = (datetime.now(timezone.utc) + timedelta(hours=5)).strftime("%d %b %H:%M")
         blocks.append({"type": "text", "text": f"Now: {now} Tashkent.\nNotes group, newest last; NEW is what she just posted:\n" + "\n".join(lines)})
         allowed = ", ".join(f"{title} (chat_id {chat_id})" for chat_id, title in self.titles.items())
-        speed = pace()
-        current = f"{setting('pace', 'quick')}, wait {speed['wait'][0]}-{speed['wait'][1]} s"
+        current = describe_pace(pace())
         actions = [dict(tool, description=tool["description"].replace("{groups}", allowed).replace("{pace}", current))
                    for tool in ACTION_TOOLS]
         found = self.decide(REVIEW_SYSTEM.replace("{topics}", helper_knowledge.index()), blocks, REVIEW_TOOLS[:1] + actions + REVIEW_TOOLS[1:])

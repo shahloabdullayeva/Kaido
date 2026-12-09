@@ -1105,7 +1105,7 @@ The manual PDF is served from `uploads/learn/Fleet_From_Scratch.pdf` at `/learn/
 ## Fleet helper (her Telegram account)
 
 `app/helper.py` runs on her own Telegram account (Telethon, not the bot) and answers in the groups listed in
-`HELPER_GROUPS` as if she were typing. It waits for the pace in `helper_settings` (default quick: 12 s) after the last message so a burst of
+`HELPER_GROUPS` as if she were typing. It waits for the pace in `helper_settings` (default 12 s) after the last message so a burst of
 photos and text is read together, then reads the last 40 messages, the new photos, 4 frames from each video and a
 transcript of voice and video sound (faster-whisper "small", local). Claude (`HELPER_MODEL`, default
 claude-opus-5-5) decides: reply, stay quiet, or hand off. Hand-offs (shops, towing, money, approvals, loads, pay,
@@ -1126,7 +1126,7 @@ Edits update the note, deletes remove it, and history is read on start. After sh
 guide and earlier notes and answers once in the group: "noted", a correction asking her to confirm, or one
 clarifying question; nothing for plain answers. Her replies are saved too, tied to the note they answer. History
 read on start is learned silently. She can also give orders there: `send_to_group` (only `HELPER_GROUPS`, in her style) and
-`set_reminder` (`helper_reminders`, posted back in the notes group, checked every 20 s). `set_pace` changes reply speed (fast / quick / human / slow presets, or a fixed wait), stored in `helper_settings`. Instruction messages are
+`set_reminder` (`helper_reminders`, posted back in the notes group, checked every 20 s). `set_pace` turns whatever she writes ("asap", "reply in 40 sec", "like a human") into a wait range, typing speed and typing cap, stored as JSON in `helper_settings.pace`. Instruction messages are
 removed from the notes. Messages the helper itself sends never count as her typing, so they do not pause it.
 
 Truck data is optional: when `HELPER_USE_KAIDO=1` and the group is a truck group in Kaido, the truck's faults,

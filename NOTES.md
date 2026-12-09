@@ -382,4 +382,4 @@ rather than an empty map.
 - 9 Dec 2026 (her ask: "it has to know everything in kaido's learn page ... and more! visually lots of stuff"): helper got a search tool over Learn (560 chunks, pictures, lamp sheet) and her notes group (HELPER_FEED, not set until she makes the group). Whole-guide-in-prompt was rejected on cost (~$0.30 a reply).
 - 9 Dec 2026 (her ask): the notes group now answers her: noted / correction / clarifying question, once per batch.
 - 9 Dec 2026: notes group takes orders (send to the test group, reminders); fixed the helper's own sends pausing it.
-- 9 Dec 2026: reply speed is set from Blue Onyx Notes (set_pace; she kept 'quick' for now). Helper answers only what was asked (she disliked an unasked 'brakes still work' line).
+- 9 Dec 2026: reply speed is set from Blue Onyx Notes (set_pace, free-form words, no presets; default 12 s kept for now). Helper answers only what was asked (she disliked an unasked 'brakes still work' line).
