@@ -316,6 +316,11 @@ def credentials():
     return int(os.environ["HELPER_API_ID"]), os.environ["HELPER_API_HASH"]
 
 
+def device():
+    return {"device_model": os.environ.get("HELPER_DEVICE", "Kaido Helper"), "system_version": "Linux",
+            "app_version": "1.0", "lang_code": "en", "system_lang_code": "en"}
+
+
 def run():
     from telethon import TelegramClient, events
     from telethon.sessions import StringSession
@@ -326,7 +331,7 @@ def run():
     if not chats:
         raise SystemExit("HELPER_GROUPS is empty.")
     api_id, api_hash = credentials()
-    client = TelegramClient(StringSession(SESSION_FILE.read_text().strip()), api_id, api_hash)
+    client = TelegramClient(StringSession(SESSION_FILE.read_text().strip()), api_id, api_hash, **device())
     helper = Helper(client, create_app())
 
     async def main():
@@ -361,7 +366,7 @@ def login(phone=None, code=None, password=None):
 
     async def main():
         if phone:
-            client = TelegramClient(StringSession(), api_id, api_hash)
+            client = TelegramClient(StringSession(), api_id, api_hash, **device())
             await client.connect()
             sent = await client.send_code_request(phone)
             PENDING_FILE.write_text(json.dumps({"phone": phone, "hash": sent.phone_code_hash, "session": client.session.save()}))
@@ -371,7 +376,7 @@ def login(phone=None, code=None, password=None):
             if not PENDING_FILE.exists():
                 raise SystemExit("Run manage.py helper-login --phone +998... first.")
             pending = json.loads(PENDING_FILE.read_text())
-            client = TelegramClient(StringSession(pending["session"]), api_id, api_hash)
+            client = TelegramClient(StringSession(pending["session"]), api_id, api_hash, **device())
             await client.connect()
             try:
                 await client.sign_in(pending["phone"], code.replace(" ", "").replace("-", ""), phone_code_hash=pending["hash"])
@@ -383,13 +388,13 @@ def login(phone=None, code=None, password=None):
             await save(client)
         elif password:
             pending = json.loads(PENDING_FILE.read_text())
-            client = TelegramClient(StringSession(pending["session"]), api_id, api_hash)
+            client = TelegramClient(StringSession(pending["session"]), api_id, api_hash, **device())
             await client.connect()
             await client.sign_in(password=password)
             await save(client)
         else:
             import qrcode
-            client = TelegramClient(StringSession(), api_id, api_hash)
+            client = TelegramClient(StringSession(), api_id, api_hash, **device())
             await client.connect()
             pending = await client.qr_login()
             while True:
