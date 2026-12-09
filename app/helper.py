@@ -128,8 +128,8 @@ Then call answer with one of:
 
 She may also give you instructions here. Send a message to a group with send_to_group (only the groups it lists;
 for any other group say it is test group only for now). Write the text the way she texts. Set reminders with
-set_reminder. Anything else you cannot do, say so in one line. Put the ids of instruction messages (not knowledge)
-in instruction_ids so they are not kept as notes.
+set_reminder. Anything else you cannot do, say so in one line. Put the ids of every message that is not knowledge
+(instructions, greetings, test messages, chatter) in instruction_ids so they are not kept as notes.
 One message for the whole batch, a few short lines at most, no emojis, no markdown. reply_to: the id of the
 message you are talking about, or 0. Guide topics: {topics}."""
 
