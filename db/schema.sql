@@ -1978,3 +1978,9 @@ create table if not exists helper_reminders (
 );
 
 alter table helper_notes add column if not exists ignored boolean not null default false;
+
+create table if not exists helper_settings (
+  key text primary key,
+  value text not null,
+  updated_at timestamptz not null default now()
+);

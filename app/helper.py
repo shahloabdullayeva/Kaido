@@ -18,7 +18,6 @@ log = get("helper")
 SESSION_FILE = ROOT / ".helper_session"
 STYLE_FILE = ROOT / ".helper_style"
 MODEL = os.environ.get("HELPER_MODEL", "claude-opus-5-5")
-WAIT_SECONDS = int(os.environ.get("HELPER_WAIT_SECONDS", "12"))
 PAUSE_MINUTES = int(os.environ.get("HELPER_PAUSE_MINUTES", "10"))
 MAX_PER_HOUR = int(os.environ.get("HELPER_MAX_PER_HOUR", "20"))
 USE_KAIDO = os.environ.get("HELPER_USE_KAIDO", "1") == "1"
@@ -28,6 +27,28 @@ SEARCH_ROUNDS = 3
 MAX_IMAGES = 8
 VIDEO_FRAMES = 4
 MAX_MEDIA_BYTES = 60 * 1024 * 1024
+
+
+PACES = {
+    "fast": {"wait": (6, 10), "chars_per_second": 25, "cap": 4},
+    "quick": {"wait": (12, 12), "chars_per_second": 20, "cap": 6},
+    "human": {"wait": (25, 60), "chars_per_second": 6, "cap": 15},
+    "slow": {"wait": (60, 180), "chars_per_second": 5, "cap": 20},
+}
+
+
+def setting(key, default=""):
+    from .db import one
+    row = one("select value from helper_settings where key = %s", (key,))
+    return row["value"] if row else default
+
+
+def pace():
+    chosen = dict(PACES.get(setting("pace", "quick"), PACES["quick"]))
+    custom = setting("wait_seconds")
+    if custom:
+        chosen["wait"] = (int(custom), int(custom))
+    return chosen
 
 
 def feed():
@@ -83,7 +104,9 @@ How you write: exactly like Charlotte texting from her phone (her style notes fo
 three short messages. No emojis, no markdown, no bullet points, no headings, no "Great question", no sign-offs,
 no long explanations, no lecturing. Money transfer codes, card activations and payments are hers: hand_off. Never mention AI, prompts, system names or that you
 are reading data; say it the way a person who just checked the system would ("i see it's showing low coolant").
-If you are not sure, say what you think and ask for one thing that would settle it. Match the language the
+Answer only what was asked: no reassurance or side facts nobody asked for (do not tell someone their brakes
+still work when they asked about a light). If you are not sure, say what you think and ask for one thing that
+would settle it. Match the language the
 person wrote in. If someone sincerely asks whether they are talking to a bot or AI, do not deny it: choose
 hand_off with no messages and tell Charlotte.
 
@@ -123,13 +146,13 @@ Then call answer with one of:
   says plainly what looks wrong and what you believe is right, and asks her to confirm. Be sure before you say this.
 - ask: you cannot tell what it is for or what it means (a photo with no words you cannot place, a rule with no
   unit, a name or shop with no context). message asks one short question.
-- done: she gave you an instruction and you carried it out with send_to_group or set_reminder. message is a very
+- done: she gave you an instruction and you carried it out with send_to_group, set_reminder or set_pace. message is a very
   short confirmation ("done", "ok, will remind you at 18:49").
 - stay_quiet: she is just answering your earlier question or chatting; nothing to add.
 
 She may also give you instructions here. Send a message to a group with send_to_group (only the groups it lists;
 for any other group say it is test group only for now). Write the text the way she texts. Set reminders with
-set_reminder. Anything else you cannot do, say so in one line. Put the ids of every message that is not knowledge
+set_reminder. When she says you answer too fast, too slow, or to be more human, use set_pace. Anything else you cannot do, say so in one line. Put the ids of every message that is not knowledge
 (instructions, greetings, test messages, chatter) in instruction_ids so they are not kept as notes.
 One message for the whole batch, a few short lines at most, no emojis, no markdown. reply_to: the id of the
 message you are talking about, or 0. Guide topics: {topics}."""
@@ -138,6 +161,12 @@ ACTION_TOOLS = [
     {"name": "send_to_group", "description": "Send a message from Charlotte's account to one group. Allowed groups: {groups}.",
      "input_schema": {"type": "object", "properties": {"chat_id": {"type": "integer"}, "text": {"type": "string"}},
                       "required": ["chat_id", "text"]}},
+    {"name": "set_pace",
+     "description": "Change how fast Charlotte's helper answers in truck groups. Presets: fast (6-10 s wait, quick typing), "
+                    "quick (12 s wait), human (25-60 s wait, types at phone speed), slow (1-3 min wait). wait_seconds "
+                    "overrides the wait (0 clears it). Current: {pace}.",
+     "input_schema": {"type": "object", "properties": {"preset": {"type": "string", "enum": ["fast", "quick", "human", "slow"]},
+                                                       "wait_seconds": {"type": "integer"}}}},
     {"name": "set_reminder", "description": "Remind Charlotte in this notes group after some minutes.",
      "input_schema": {"type": "object", "properties": {"minutes": {"type": "integer"}, "text": {"type": "string"}},
                       "required": ["minutes", "text"]}},
@@ -353,6 +382,18 @@ class Helper:
             asyncio.run_coroutine_threadsafe(self.say(chat_id, [text], None), self.loop).result(60)
             log.info("sent to %s on her order: %s", chat_id, text)
             return "Sent."
+        if call.name == "set_pace":
+            from .db import execute
+            for key, value in (("pace", call.input.get("preset")), ("wait_seconds", call.input.get("wait_seconds"))):
+                if value is None:
+                    continue
+                if key == "wait_seconds" and int(value) <= 0:
+                    execute("delete from helper_settings where key = 'wait_seconds'")
+                    continue
+                execute("""insert into helper_settings (key, value) values (%s, %s)
+                           on conflict (key) do update set value = excluded.value, updated_at = now()""", (key, str(value)))
+            log.info("pace now %s", pace())
+            return f"Pace now: {setting('pace', 'quick')}, wait {pace()['wait'][0]}-{pace()['wait'][1]} s."
         if call.name == "set_reminder":
             from .db import one
             minutes = max(1, int(call.input.get("minutes", 0)))
@@ -400,7 +441,8 @@ class Helper:
             if not text:
                 continue
             async with self.client.action(chat_id, "typing"):
-                await asyncio.sleep(min(6.0, 1.0 + len(text) / 20 + random.uniform(0, 1.0)))
+                speed = pace()
+                await asyncio.sleep(min(speed["cap"], 1.0 + len(text) / speed["chars_per_second"] + random.uniform(0, 1.0)))
             self.own_texts.add(text)
             await self.client.send_message(chat_id, text, reply_to=reply_to if first and reply_to else None)
             self.sent.setdefault(chat_id, []).append(time.time())
@@ -411,7 +453,8 @@ class Helper:
         await self.client.send_message("me", f"Fleet helper, {title}:\n{note}")
 
     async def handle(self, chat_id):
-        await asyncio.sleep(WAIT_SECONDS)
+        low, high = pace()["wait"]
+        await asyncio.sleep(random.uniform(low, high))
         self.timers.pop(chat_id, None)
         new_ids = self.handled.pop(chat_id, [])
         if not new_ids or not self.allowed(chat_id):
@@ -537,13 +580,16 @@ class Helper:
         now = (datetime.now(timezone.utc) + timedelta(hours=5)).strftime("%d %b %H:%M")
         blocks.append({"type": "text", "text": f"Now: {now} Tashkent.\nNotes group, newest last; NEW is what she just posted:\n" + "\n".join(lines)})
         allowed = ", ".join(f"{title} (chat_id {chat_id})" for chat_id, title in self.titles.items())
-        actions = [dict(tool, description=tool["description"].replace("{groups}", allowed)) for tool in ACTION_TOOLS]
+        speed = pace()
+        current = f"{setting('pace', 'quick')}, wait {speed['wait'][0]}-{speed['wait'][1]} s"
+        actions = [dict(tool, description=tool["description"].replace("{groups}", allowed).replace("{pace}", current))
+                   for tool in ACTION_TOOLS]
         found = self.decide(REVIEW_SYSTEM.replace("{topics}", helper_knowledge.index()), blocks, REVIEW_TOOLS[:1] + actions + REVIEW_TOOLS[1:])
         return Review.model_validate(found) if found is not None else None
 
     async def review(self, chat_id):
         from .db import rows
-        await asyncio.sleep(WAIT_SECONDS)
+        await asyncio.sleep(12)
         self.feed_timer = None
         fresh, self.feed_new = self.feed_new, []
         if not fresh:
