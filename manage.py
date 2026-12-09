@@ -1017,7 +1017,7 @@ def main():
     cat_parser.set_defaults(func=cmd_cat)
 
     sub.add_parser("helper", help="run the fleet helper on her Telegram account").set_defaults(func=cmd_helper)
-    hlogin = sub.add_parser("helper-login", help="log the fleet helper into Telegram: --phone, then --code")
+    hlogin = sub.add_parser("helper-login", help="log the fleet helper into Telegram: QR code, or --phone then --code")
     hlogin.add_argument("--phone")
     hlogin.add_argument("--code")
     hlogin.add_argument("--password")

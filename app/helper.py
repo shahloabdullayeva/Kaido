@@ -388,7 +388,25 @@ def login(phone=None, code=None, password=None):
             await client.sign_in(password=password)
             await save(client)
         else:
-            raise SystemExit("Use --phone first, then --code.")
+            import qrcode
+            client = TelegramClient(StringSession(), api_id, api_hash)
+            await client.connect()
+            pending = await client.qr_login()
+            while True:
+                picture = qrcode.QRCode(border=1)
+                picture.add_data(pending.url)
+                print("\nTelegram > Settings > Devices > Link Desktop Device, then scan:\n")
+                picture.print_ascii(invert=True)
+                try:
+                    await pending.wait(timeout=60)
+                    break
+                except SessionPasswordNeededError:
+                    import getpass
+                    await client.sign_in(password=password or getpass.getpass("Two-step password: "))
+                    break
+                except asyncio.TimeoutError:
+                    await pending.recreate()
+            await save(client)
         await client.disconnect()
 
     asyncio.run(main())

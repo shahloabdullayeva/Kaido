@@ -1117,7 +1117,8 @@ Truck data is optional: when `HELPER_USE_KAIDO=1` and the group is a truck group
 position, service status and work orders go to Claude; otherwise it works from the chat alone, so it can run for
 groups of companies that are not in Kaido.
 
-    venv/bin/python manage.py helper-login --phone +998XXXXXXXXX
+    venv/bin/python manage.py helper-login      # QR: Telegram > Settings > Devices > Link Desktop Device
+    venv/bin/python manage.py helper-login --phone +998XXXXXXXXX      # or a code instead of the QR
     venv/bin/python manage.py helper-login --code 12345      # add --password if two-step is on
     systemctl enable --now kaido-helper         # deploy/kaido-helper.service
 
