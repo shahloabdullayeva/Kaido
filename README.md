@@ -1122,7 +1122,10 @@ rank above the guide.
 Notes group: `HELPER_FEED` is a chat id where she posts knowledge. Nothing is ever sent there. Every text,
 forward, photo, video (frames + transcript), voice note, PDF or text file becomes a `helper_notes` row; pictures
 are kept in `uploads/helper/` and described once by `HELPER_NOTE_MODEL` (claude-sonnet-5-5) so they can be found.
-Edits update the note, deletes remove it, and history is read on start.
+Edits update the note, deletes remove it, and history is read on start. After she posts (25 s quiet), it checks the batch against the
+guide and earlier notes and answers once in the group: "noted", a correction asking her to confirm, or one
+clarifying question; nothing for plain answers. Her replies are saved too, tied to the note they answer. History
+read on start is learned silently.
 
 Truck data is optional: when `HELPER_USE_KAIDO=1` and the group is a truck group in Kaido, the truck's faults,
 position, service status and work orders go to Claude; otherwise it works from the chat alone, so it can run for

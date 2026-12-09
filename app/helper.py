@@ -105,6 +105,30 @@ TOOLS = [
 ]
 
 
+class Review(BaseModel):
+    action: Literal["noted", "correct", "ask", "stay_quiet"]
+    message: str
+    reply_to: int
+
+
+REVIEW_SYSTEM = """This is Charlotte's private notes group. She posts what she wants her fleet helper to know: facts,
+rules, how she handles things, shops, photos and videos of parts and problems, forwards from truck groups. You are
+that helper, reading what she just posted. Use search_knowledge to compare it with her fleet guide and earlier notes.
+
+Then call answer with one of:
+- noted: it is clear and fits what you know. message is a very short acknowledgement ("noted", "got it, saved").
+- correct: something is factually wrong or contradicts the guide or an earlier note in a way that matters. message
+  says plainly what looks wrong and what you believe is right, and asks her to confirm. Be sure before you say this.
+- ask: you cannot tell what it is for or what it means (a photo with no words you cannot place, a rule with no
+  unit, a name or shop with no context). message asks one short question.
+- stay_quiet: she is just answering your earlier question or chatting; nothing to add.
+One message for the whole batch, a few short lines at most, no emojis, no markdown. reply_to: the id of the
+message you are talking about, or 0. Guide topics: {topics}."""
+
+REVIEW_TOOLS = [TOOLS[0], {"name": "answer", "description": "Your reply for this batch.",
+                           "input_schema": Review.model_json_schema()}]
+
+
 class Helper:
     def __init__(self, client, app):
         self.client = client
@@ -115,6 +139,10 @@ class Helper:
         self.sent = {}
         self.handled = {}
         self.whisper = None
+        self.own = set()
+        self.own_texts = set()
+        self.feed_new = []
+        self.feed_timer = None
 
     def truck_for(self, chat_id):
         from flask import g
@@ -292,22 +320,25 @@ class Helper:
         blocks.append({"type": "text", "text": lead + "Chat (Tashkent time), newest last; "
                        "messages marked NEW arrived since you last looked:\n" + "\n".join(lines),
                        "cache_control": {"type": "ephemeral"}})
+        found = self.decide(self.system(), blocks, TOOLS)
+        return Plan.model_validate(found) if found is not None else None
+
+    def decide(self, system, blocks, tools):
         messages = [{"role": "user", "content": blocks}]
-        system = self.system()
         for round_number in range(SEARCH_ROUNDS + 1):
             last = round_number == SEARCH_ROUNDS
             response = advisor._client().messages.create(
                 model=MODEL,
                 max_tokens=1500,
                 system=system,
-                tools=TOOLS[1:] if last else TOOLS,
+                tools=tools[1:] if last else tools,
                 messages=messages,
             )
             advisor._remember(response.usage, MODEL)
             calls = [block for block in response.content if block.type == "tool_use"]
             for call in calls:
                 if call.name == "answer":
-                    return Plan.model_validate(call.input)
+                    return call.input
             messages.append({"role": "assistant", "content": response.content})
             if not calls:
                 messages.append({"role": "user", "content": "Call answer now."})
@@ -393,9 +424,14 @@ class Helper:
 
     async def learn(self, message):
         from .db import execute, one
-        if message.action or message.sticker:
+        if message.action or message.sticker or message.id in self.own:
             return
         text = message.message or ""
+        if message.reply_to_msg_id:
+            about = one("select left(coalesce(nullif(text, ''), description), 120) as about from helper_notes "
+                        "where chat_id = %s and message_id = %s", (message.chat_id, message.reply_to_msg_id))
+            if about and about["about"]:
+                text = f"(about: {about['about']}) {text}".strip()
         if message.forward and message.forward.chat and getattr(message.forward.chat, "title", None):
             text = f"(forwarded from {message.forward.chat.title}) {text}".strip()
         kind, description, media_path = "text", "", None
@@ -438,10 +474,64 @@ class Helper:
         log.info("learned %s #%s: %s", kind, message.id, (text or description)[:80].replace("\n", " "))
 
     async def on_feed(self, event):
+        if event.message.id in self.own or (event.out and (event.message.message or "").strip() in self.own_texts):
+            self.own.add(event.message.id)
+            return
         try:
             await self.learn(event.message)
         except Exception:
             log.exception("learning message %s failed", event.message.id)
+        if isinstance(event, __import__("telethon").events.MessageEdited.Event):
+            return
+        self.feed_new.append(event.message.id)
+        if self.feed_timer:
+            self.feed_timer.cancel()
+        self.feed_timer = asyncio.ensure_future(self.review(event.chat_id))
+
+    def judge(self, lines, images):
+        blocks = []
+        for tag, data in images:
+            converted = advisor._attachment_blocks([("image/jpeg", data)])
+            if converted:
+                blocks.append({"type": "text", "text": f"Picture from message {tag}:"})
+                blocks.extend(converted)
+        blocks.append({"type": "text", "text": "Notes group, newest last; NEW is what she just posted:\n" + "\n".join(lines)})
+        found = self.decide(REVIEW_SYSTEM.replace("{topics}", helper_knowledge.index()), blocks, REVIEW_TOOLS)
+        return Review.model_validate(found) if found is not None else None
+
+    async def review(self, chat_id):
+        from .db import rows
+        await asyncio.sleep(WAIT_SECONDS)
+        self.feed_timer = None
+        fresh, self.feed_new = self.feed_new, []
+        if not fresh:
+            return
+        lines, images = [], []
+        for note in rows("""select message_id, kind, text, description, media_path from helper_notes where chat_id = %s
+                            order by message_id desc limit 20""", (chat_id,))[::-1]:
+            mark = " <- NEW" if note["message_id"] in fresh else ""
+            body = " ".join(part for part in [f"[{note['kind']}]" if note["kind"] != "text" else "", note["text"],
+                                              f"(what the picture shows: {note['description']})" if note["description"] else ""] if part)
+            lines.append(f"#{note['message_id']}: {body}{mark}")
+            if mark and note["media_path"] and len(images) < MAX_IMAGES:
+                data = helper_knowledge.picture(note["media_path"])
+                if data:
+                    images.append((f"#{note['message_id']}", data))
+        try:
+            verdict = await asyncio.get_running_loop().run_in_executor(None, self.judge, lines, images)
+        except Exception:
+            log.exception("review in notes group failed")
+            return
+        if verdict is None:
+            return
+        log.info("notes review %s: %s %s", fresh, verdict.action, verdict.message)
+        if verdict.action != "stay_quiet" and verdict.message.strip():
+            self.own_texts.add(verdict.message.strip())
+            async with self.client.action(chat_id, "typing"):
+                await asyncio.sleep(min(8.0, 1.0 + len(verdict.message) / 10))
+            sent = await self.client.send_message(chat_id, verdict.message.strip(),
+                                                  reply_to=verdict.reply_to if verdict.reply_to in fresh else None)
+            self.own.add(sent.id)
 
     async def on_feed_deleted(self, event):
         from .db import execute
