@@ -1122,5 +1122,5 @@ groups of companies that are not in Kaido.
     venv/bin/python manage.py helper-login --code 12345      # add --password if two-step is on
     systemctl enable --now kaido-helper         # deploy/kaido-helper.service
 
-The session is stored in `.helper_session` (mode 600, not in git). Telegram > Devices shows it as `HELPER_DEVICE` (default "Kaido Helper"); the app name next to it is the title of the my.telegram.org app behind `HELPER_API_ID`. `HELPER_API_ID`/`HELPER_API_HASH` are her
+The session is stored in `.helper_session` (mode 600, not in git). Telegram > Devices shows it as `HELPER_DEVICE` (default "Rocky Linux Server", with the version from /etc/os-release); the app name next to it is the title of the my.telegram.org app behind `HELPER_API_ID`. `HELPER_API_ID`/`HELPER_API_HASH` are her
 my.telegram.org app keys. Log: `logs/helper.log`.

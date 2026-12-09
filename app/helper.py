@@ -316,8 +316,19 @@ def credentials():
     return int(os.environ["HELPER_API_ID"]), os.environ["HELPER_API_HASH"]
 
 
+def system_name():
+    try:
+        with open("/etc/os-release") as release:
+            for line in release:
+                if line.startswith("PRETTY_NAME="):
+                    return line.split("=", 1)[1].strip().strip('"')
+    except OSError:
+        pass
+    return "Linux"
+
+
 def device():
-    return {"device_model": os.environ.get("HELPER_DEVICE", "Kaido Helper"), "system_version": "Linux",
+    return {"device_model": os.environ.get("HELPER_DEVICE", "Rocky Linux Server"), "system_version": system_name(),
             "app_version": "1.0", "lang_code": "en", "system_lang_code": "en"}
 
 
