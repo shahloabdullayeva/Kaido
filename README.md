@@ -1129,6 +1129,13 @@ read on start is learned silently. She can also give orders there: `send_to_grou
 `set_reminder` (`helper_reminders`, posted back in the notes group, checked every 20 s). `set_pace` turns whatever she writes ("asap", "reply in 40 sec", "like a human") into a wait range, typing speed and typing cap, stored as JSON in `helper_settings.pace`. Instruction messages are
 removed from the notes. Standing rules she writes there ("you don't have to answer every message") become `kind = 'rule'` notes that go into every truck-group prompt, above the style notes. Messages the helper itself sends never count as her typing, so they do not pause it.
 
+Identity: it never says or hints it is a bot and shares nothing about how it works; asked "are you a bot" or
+"who is answering", it says nothing in the group and tells her. Shops: a `find_shops` tool ranks saved shops
+(deduplicated across companies) by distance from a pin, an address or the truck's last position; only 9 of
+~2,800 have a phone, so it gives the Google Maps link. Hand-off notes are laid out **Unit** / **Issue:** /
+**Todo:** and kept one per group: an update within 12 h deletes the old note and sends the new full picture
+(last note per group in `helper_settings`, key `note:<chat id>`).
+
 Truck data is optional: when `HELPER_USE_KAIDO=1` and the group is a truck group in Kaido, the truck's faults,
 position, service status and work orders go to Claude; otherwise it works from the chat alone, so it can run for
 groups of companies that are not in Kaido.
