@@ -1105,7 +1105,7 @@ The manual PDF is served from `uploads/learn/Fleet_From_Scratch.pdf` at `/learn/
 ## Fleet helper (her Telegram account)
 
 `app/helper.py` runs on her own Telegram account (Telethon, not the bot) and answers in the groups listed in
-`HELPER_GROUPS` as if she were typing. It waits `HELPER_WAIT_SECONDS` (25) after the last message so a burst of
+`HELPER_GROUPS` as if she were typing. It waits `HELPER_WAIT_SECONDS` (12) after the last message so a burst of
 photos and text is read together, then reads the last 40 messages, the new photos, 4 frames from each video and a
 transcript of voice and video sound (faster-whisper "small", local). Claude (`HELPER_MODEL`, default
 claude-opus-5-5) decides: reply, stay quiet, or hand off. Hand-offs (shops, towing, money, approvals, loads, pay,
@@ -1122,7 +1122,7 @@ rank above the guide.
 Notes group: `HELPER_FEED` is a chat id where she posts knowledge. Nothing is ever sent there. Every text,
 forward, photo, video (frames + transcript), voice note, PDF or text file becomes a `helper_notes` row; pictures
 are kept in `uploads/helper/` and described once by `HELPER_NOTE_MODEL` (claude-sonnet-5-5) so they can be found.
-Edits update the note, deletes remove it, and history is read on start. After she posts (25 s quiet), it checks the batch against the
+Edits update the note, deletes remove it, and history is read on start. After she posts (12 s quiet), it checks the batch against the
 guide and earlier notes and answers once in the group: "noted", a correction asking her to confirm, or one
 clarifying question; nothing for plain answers. Her replies are saved too, tied to the note they answer. History
 read on start is learned silently. She can also give orders there: `send_to_group` (only `HELPER_GROUPS`, in her style) and

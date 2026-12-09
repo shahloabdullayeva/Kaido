@@ -18,7 +18,7 @@ log = get("helper")
 SESSION_FILE = ROOT / ".helper_session"
 STYLE_FILE = ROOT / ".helper_style"
 MODEL = os.environ.get("HELPER_MODEL", "claude-opus-5-5")
-WAIT_SECONDS = int(os.environ.get("HELPER_WAIT_SECONDS", "25"))
+WAIT_SECONDS = int(os.environ.get("HELPER_WAIT_SECONDS", "12"))
 PAUSE_MINUTES = int(os.environ.get("HELPER_PAUSE_MINUTES", "10"))
 MAX_PER_HOUR = int(os.environ.get("HELPER_MAX_PER_HOUR", "20"))
 USE_KAIDO = os.environ.get("HELPER_USE_KAIDO", "1") == "1"
@@ -400,7 +400,7 @@ class Helper:
             if not text:
                 continue
             async with self.client.action(chat_id, "typing"):
-                await asyncio.sleep(min(14.0, 1.5 + len(text) / 7 + random.uniform(0, 1.5)))
+                await asyncio.sleep(min(6.0, 1.0 + len(text) / 20 + random.uniform(0, 1.0)))
             self.own_texts.add(text)
             await self.client.send_message(chat_id, text, reply_to=reply_to if first and reply_to else None)
             self.sent.setdefault(chat_id, []).append(time.time())
