@@ -352,6 +352,11 @@ def run():
     from . import create_app
     if not SESSION_FILE.exists():
         raise SystemExit("No helper session. Run: manage.py helper-login")
+    import logging
+    file = logging.FileHandler(ROOT / "logs" / "helper.log", encoding="utf-8")
+    file.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s", "%Y-%m-%d %H:%M:%S"))
+    log.addHandler(file)
+    log.setLevel(logging.INFO)
     chats = groups()
     if not chats:
         raise SystemExit("HELPER_GROUPS is empty.")
