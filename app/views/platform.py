@@ -27,8 +27,8 @@ def _index():
              (select count(*) from memberships m where m.company_id = c.id) as member_count,
              (select count(*) from maintenance_orders b where b.company_id = c.id and b.breakdown and b.status not in ('done', 'cancelled')) as open_breakdowns,
              (select count(*) from fault_events f where f.company_id = c.id and f.cleared_at is null) as active_faults,
-             (select status from integrations i where i.company_id = c.id and i.provider = 'samsara') as samsara_status,
-             (select last_sync_at from integrations i where i.company_id = c.id and i.provider = 'samsara') as last_sync_at
+             (select status from integrations i where i.company_id = c.id and i.provider = 'samsara' order by status = 'ok', last_sync_at limit 1) as samsara_status,
+             (select min(last_sync_at) from integrations i where i.company_id = c.id and i.provider = 'samsara') as last_sync_at
            from companies c order by c.is_house desc, lower(c.name)"""
     )
     staff = rows(

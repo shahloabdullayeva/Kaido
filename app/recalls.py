@@ -130,7 +130,7 @@ def tell(campaigns):
             (company["company_id"], campaigns),
         ):
             lines.append(f"{escape(row['unit'])}: {row['campaign']} {escape((row['component'] or '').split(':')[0].title())}")
-        office(company["company_id"], "Recalls", "\n".join(lines[:40]))
+        office(company["company_id"], "recalls", "\n".join(lines[:40]))
 
 
 def for_vehicle(column, vehicle_id):

@@ -37,6 +37,7 @@ TOPICS = {
     "reminders": "Reminders",
     "followup": "Daily follow-up",
     "summary": "Summary",
+    "recalls": "Recalls",
 }
 
 HEALTH_TOPICS = {
