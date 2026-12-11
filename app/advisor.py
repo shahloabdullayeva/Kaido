@@ -74,6 +74,9 @@ def credit_problem():
         when = datetime.strptime(lines[-1][:24], "%Y-%m-%d %H:%M:%S%z")
     except ValueError:
         return None
+    from datetime import timedelta, timezone
+    if datetime.now(timezone.utc) - when > timedelta(minutes=15):
+        return None
     last_ok = one("select max(created_at) as at from ai_usage")["at"]
     return when if not last_ok or last_ok < when else None
 

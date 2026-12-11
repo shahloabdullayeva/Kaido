@@ -328,7 +328,7 @@ same, minus those lines.
 
 Every call is priced and written to `ai_usage`. There is no daily cap any more (removed 27 Nov,
 her request): AI pauses only when Anthropic answers "credit balance is too low", and comes back on
-the first successful call after a top-up (`advisor.over_budget` = `credit_problem`). Answers are also cached for seven days, so opening the
+its own: a credit error pauses AI for 15 minutes, then the next call tries again (`advisor.over_budget` = `credit_problem`). Answers are also cached for seven days, so opening the
 same truck in the same place again costs nothing. A lookup is about a quarter of a
 cent.
 
