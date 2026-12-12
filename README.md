@@ -1159,7 +1159,7 @@ most of these groups are not linked to Kaido trucks). It posts on its own, every
 
     Status update on the load
     We are on the way to delivery
-    ETA is on time
+    ETA: 12/13 12:16 PM PST, on time        (no appointment: just the time; late: "We might be a bit late, ETA: ...")
     Current location: <Samsara location>
 
 Pictures posted in a group are sorted by `AI_PHOTO_MODEL` into load / BOL / other (`read_picture`); text load posts go
@@ -1169,9 +1169,9 @@ name says BOL), a plain message says so ("loaded", "picked up", "PU done", "left
 "not/yet/still/waiting" are ignored), or Samsara saw the truck within 1.5 mi of the pickup and then 3+ mi away. Proof for a
 later load closes the earlier ones. No updates before pickup, so never "on the way to pickup". A delivery
 counts as done when the truck was within 1.5 mi (checked every 5 min), 12 h after its appointment, or when the truck is
-50+ mi closer to the next stop. ETA is an OSRM drive time against the appointment ("ETA is on time", or the time when there
-is no appointment). Late, stale Samsara (2 h+), no BOL or no load: nothing posted; late and asked-for cases are noted in
-Leo's Saved Messages (`UPDATER_NOTIFY`, default `me`). On start each group's last 72 h (12 pictures) is scanned.
+50+ mi closer to the next stop. ETA is the OSRM truck drive time plus a 30 min break and a 10 h rest for every 11 h of driving, checked
+against the delivery appointment. Stale Samsara (2 h+), not picked up or no load: nothing posted; asked-for cases are
+noted in Leo's Saved Messages (`UPDATER_NOTIFY`, default `me`). On start each group's last 72 h (12 pictures) is scanned.
 A status-like message Leo types himself in a group restarts that group's 3 h.
 
 Leo's commands in his Saved Messages: `off` / `on` (all, flag `updater-flag:all`), `off 109` / `on 109`, `now 109`,

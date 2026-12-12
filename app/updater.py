@@ -238,7 +238,9 @@ def loads_of(current):
 def same_load(a, b):
     if a.get("load_number") and a.get("load_number") == b.get("load_number"):
         return True
-    return [s.get("address") for s in a["stops"]] == [s.get("address") for s in b["stops"]]
+    def zips(load):
+        return [(re.findall(r"\b\d{5}\b", s.get("address") or "") or [s.get("address")])[-1] for s in load["stops"]]
+    return zips(a) == zips(b)
 
 
 def add_load(current, load, message_id, seen_at):
@@ -332,12 +334,19 @@ def mark_arrivals(current, truck):
     return current
 
 
+def with_rests(driving):
+    total, left = 0.0, driving
+    while left > 11:
+        total += 11 + 0.5 + 10
+        left -= 11
+    return total + left + (0.5 if left > 8 else 0)
+
+
 def eta_for(truck, stop):
     from . import trips
     here = (float(truck["latitude"]), float(truck["longitude"]))
     _, legs, _ = trips.osrm([here, (stop["latitude"], stop["longitude"])])
-    hours = trips.truck_hours(legs[0])
-    return datetime.now(timezone.utc) + timedelta(hours=hours)
+    return datetime.now(timezone.utc) + timedelta(hours=with_rests(trips.truck_hours(legs[0])))
 
 
 def status(chat_id):
@@ -371,9 +380,12 @@ def status(chat_id):
     eta = eta_for(truck, stop)
     due = deadline(stop)
     when = trips.local(eta, stop["longitude"]).strftime("%m/%d %-I:%M %p %Z")
-    if due is not None and eta > due:
-        return None, f"running late: ETA {when}, appointment {due.strftime('%m/%d %-I:%M %p %Z')}"
-    line = "ETA is on time" if due is not None else f"ETA {when}"
+    if due is None:
+        line = f"ETA: {when}"
+    elif eta > due:
+        line = f"We might be a bit late, ETA: {when}"
+    else:
+        line = f"ETA: {when}, on time"
     return f"Status update on the load\nWe are on the way to delivery\n{line}\n{where(truck)}", None
 
 
@@ -418,7 +430,7 @@ class Updater:
                 return False
             if problem:
                 log.info("%s skipped: %s", chat_id, problem)
-                if asked or problem.startswith("running late"):
+                if asked:
                     await self.tell(chat_id, f"Not posted: {problem}")
                 return False
             async with self.client.action(chat_id, "typing"):
