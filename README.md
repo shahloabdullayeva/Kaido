@@ -1167,7 +1167,12 @@ ETA is an OSRM drive time from the truck to the next stop, checked against the a
 truck was within 1.5 mi of it (checked every 5 min), the truck is 50+ mi closer to the next stop than the stop itself is and 30+ mi away from it, or the pickup appointment is 2 h past (delivery 12 h). Addresses the map cannot find fall back to their zip. Nothing is posted
 when the truck would be late, the Samsara position is over 2 h old, no load was seen or no truck is linked; the reason goes to
 `UPDATER_NOTIFY` (default `me`, the account's Saved Messages). `UPDATER_EVERY_HOURS` > 0 also posts on a timer while a load
-is open (default 0, only when asked). It uses the same `HELPER_API_ID`/`HELPER_API_HASH`. Log: `logs/updater.log`.
+is open (default 0, only when asked).
+
+`UPDATER_GROUPS=auto` covers every group the account is in that is linked to a Kaido truck (rechecked hourly; new groups get
+the last 48 h scanned for a load). Posts and answers only inside `UPDATER_SHIFT` (default 17-2, `UPDATER_TZ` Asia/Tashkent). A
+status-like message Leo types himself in a group resets that group's timer. Leo controls it from his Saved Messages: `on`/`off`
+(all, flag `updater-flag:all`), `on 109`/`off 109` (one group), `now 109`, `list`, `help`. It uses the same `HELPER_API_ID`/`HELPER_API_HASH`. Log: `logs/updater.log`.
 
     venv/bin/python manage.py updater-login --phone +1XXXXXXXXXX     # then --code 12345, add --password if two-step is on
     systemctl enable --now kaido-updater        # deploy/kaido-updater.service
