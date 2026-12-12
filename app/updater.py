@@ -15,14 +15,27 @@ PENDING_FILE = ROOT / ".updater_login"
 CHECK_SECONDS = 300
 ARRIVED_MILES = 1.5
 STALE_HOURS = 2
+LINE = "--------"
+DRAFT_HOURS = 3
 ASK = re.compile(r"\b(update|status|eta|location|where (are|is) (you|the truck|he|she))\b", re.I)
 
 
 def groups():
-    value = os.environ.get("UPDATER_GROUPS", "").replace(" ", "")
+    value = os.environ.get("UPDATER_GROUPS", "").strip()
     if value == "auto":
         return "auto"
-    return {int(part) for part in value.split(",") if part}
+    chats = {}
+    for part in value.split(","):
+        part = part.strip()
+        if part:
+            chat, _, unit = part.partition(":")
+            chats[int(chat)] = unit.strip()
+    return chats
+
+
+def company():
+    value = os.environ.get("UPDATER_COMPANY", "").strip()
+    return int(value) if value else None
 
 
 def every_hours():
@@ -81,8 +94,41 @@ def keep(chat_id, value):
             (f"updater:{chat_id}", json.dumps(value)))
 
 
+def drafts():
+    from .db import rows
+    found = {}
+    for row in rows("select key, value from helper_settings where key like 'updater-draft:%%'"):
+        found[int(row["key"].split(":", 1)[1])] = json.loads(row["value"])
+    return found
+
+
+def keep_draft(message_id, value):
+    from .db import execute
+    if value is None:
+        execute("delete from helper_settings where key = %s", (f"updater-draft:{message_id}",))
+        return
+    execute("""insert into helper_settings (key, value) values (%s, %s)
+               on conflict (key) do update set value = excluded.value, updated_at = now()""",
+            (f"updater-draft:{message_id}", json.dumps(value)))
+
+
+def body_of(text):
+    lines = (text or "").splitlines()
+    if LINE in lines:
+        lines = lines[lines.index(LINE) + 1:]
+    return "\n".join(lines).strip()
+
+
 def truck_of(chat_id):
     from .db import one
+    chats = groups()
+    unit = chats.get(chat_id) if isinstance(chats, dict) else None
+    if unit:
+        return one("""select id, unit_number, latitude, longitude, location, located_at, speed_mph from trucks
+                      where unit_number = %s and company_id = %s and status not in ('sold', 'archived')
+                      order by located_at desc nulls last limit 1""", (unit, company()))
+    if unit is not None:
+        return None
     return one("""select id, unit_number, latitude, longitude, location, located_at, speed_mph from trucks
                   where telegram_chat_id = %s and status not in ('sold', 'archived') order by id limit 1""", (chat_id,))
 
@@ -95,8 +141,7 @@ def miles_between(a, b):
 
 
 def where(truck):
-    latitude, longitude = float(truck["latitude"]), float(truck["longitude"])
-    return f"Current location: {truck['location'] or ''}\nCoordinates: {latitude:.5f}, {longitude:.5f}"
+    return f"Current location: {truck['location'] or ''}"
 
 
 def locate_stops(load):
@@ -180,12 +225,12 @@ def status(chat_id):
     current = state(chat_id)
     truck = truck_of(chat_id)
     if truck is None or truck["latitude"] is None:
-        return None, "no truck with a Samsara location is linked to this group"
+        return None, "no Samsara location for this truck in Kaido", None
     stale = truck["located_at"] and datetime.now(timezone.utc) - truck["located_at"] > timedelta(hours=STALE_HOURS)
     if stale:
-        return None, f"Samsara location is old ({truck['located_at']:%m/%d %H:%M} UTC)"
+        return None, f"Samsara location is old ({truck['located_at']:%m/%d %H:%M} UTC)", None
     if not current:
-        return None, "no load seen in the group yet"
+        return None, "no load seen in the group yet", None
     current = mark_arrivals(current, truck)
     keep(chat_id, current)
     stops = current["load"]["stops"]
@@ -194,22 +239,23 @@ def status(chat_id):
     at = [i for i in current["reached"] if "latitude" in stops[i] and miles_between(here, (stops[i]["latitude"], stops[i]["longitude"])) <= ARRIVED_MILES]
     if at:
         word = "pickup" if stops[at[-1]]["kind"] == "pickup" else "delivery"
-        return f"Status update on the load\nWe are at the {word}\n{where(truck)}", None
+        return f"Status update on the load\nWe are at the {word}\n{where(truck)}", None, None
     if not upcoming:
         keep(chat_id, None)
-        return None, "load looks delivered"
+        return None, "load looks delivered", None
     stop = stops[upcoming[0]]
     word = "pickup" if stop["kind"] == "pickup" else "delivery"
     if "latitude" not in stop:
-        return None, f"could not find the {word} address on the map"
+        return None, f"could not find the {word} address on the map", None
     eta = eta_for(truck, stop)
     due = deadline(stop)
+    when = trips.local(eta, stop["longitude"]).strftime("%m/%d %-I:%M %p %Z")
     if due is not None and eta > due:
-        when = trips.local(eta, stop["longitude"]).strftime("%m/%d %-I:%M %p %Z")
         appt = due.strftime("%m/%d %-I:%M %p %Z")
-        return None, f"running late to {word}: ETA {when}, appointment {appt}"
-    line = "ETA is on time" if due is not None else f"ETA {trips.local(eta, stop['longitude']).strftime('%m/%d %-I:%M %p %Z')}"
-    return f"Status update on the load\nWe are on the way to {word}\n{line}\n{where(truck)}", None
+        return (f"Status update on the load\nWe are on the way to {word}\nETA {when}\n{where(truck)}", None,
+                f"LATE: {word} appointment {appt}")
+    line = "ETA is on time" if due is not None else f"ETA {when}"
+    return f"Status update on the load\nWe are on the way to {word}\n{line}\n{where(truck)}", None, None
 
 
 class Updater:
@@ -235,34 +281,63 @@ class Updater:
 
     def posted_at(self, chat_id):
         current = state(chat_id) or {}
-        value = current.get("posted_at")
+        value = max(current.get("posted_at") or "", current.get("drafted_at") or "")
         return datetime.fromisoformat(value) if value else None
 
-    def mark_posted(self, chat_id):
+    def mark(self, chat_id, field):
         current = state(chat_id)
         if current:
-            current["posted_at"] = datetime.now(timezone.utc).isoformat()
+            current[field] = datetime.now(timezone.utc).isoformat()
             keep(chat_id, current)
 
-    async def post(self, chat_id, reply_to=None, asked=False):
+    def mark_posted(self, chat_id):
+        self.mark(chat_id, "posted_at")
+
+    async def draft(self, chat_id, reply_to=None, asked=False):
         lock = self.locks.setdefault(chat_id, asyncio.Lock())
         async with lock:
             try:
-                text, problem = await asyncio.to_thread(status, chat_id)
+                text, problem, warning = await asyncio.to_thread(status, chat_id)
             except Exception:
                 log.exception("status for %s failed", chat_id)
                 return False
             if problem:
                 if asked:
-                    await self.tell(chat_id, f"not posted: {problem}")
+                    await self.tell(chat_id, f"No draft: {problem}")
                 return False
-            async with self.client.action(chat_id, "typing"):
-                await asyncio.sleep(min(8, 2 + len(text) / 25) + random.uniform(0, 2))
-            message = await self.client.send_message(chat_id, text, reply_to=reply_to)
+            for message_id, old in (await asyncio.to_thread(drafts)).items():
+                if old["chat_id"] == chat_id:
+                    await asyncio.to_thread(keep_draft, message_id, None)
+            head = [f"DRAFT for {self.titles.get(chat_id, chat_id)}"]
+            if warning:
+                head.append(warning)
+            head.append("Edit this message if needed, then reply send (or skip).")
+            message = await self.client.send_message("me", "\n".join(head + [LINE, text]))
             self.sent.add(message.id)
-            await asyncio.to_thread(self.mark_posted, chat_id)
-            log.info("posted update in %s", chat_id)
+            await asyncio.to_thread(keep_draft, message.id, {"chat_id": chat_id, "reply_to": reply_to,
+                                                             "at": datetime.now(timezone.utc).isoformat()})
+            await asyncio.to_thread(self.mark, chat_id, "drafted_at")
+            log.info("drafted update for %s", chat_id)
             return True
+
+    async def send_draft(self, message_id, info):
+        found = await self.client.get_messages("me", ids=message_id)
+        text = body_of(found.raw_text if found else "")
+        chat_id = info["chat_id"]
+        if not text:
+            await self.say("That draft is empty, nothing posted.")
+            return
+        async with self.client.action(chat_id, "typing"):
+            await asyncio.sleep(2 + random.uniform(0, 2))
+        try:
+            message = await self.client.send_message(chat_id, text, reply_to=info.get("reply_to"))
+        except Exception:
+            message = await self.client.send_message(chat_id, text)
+        self.sent.add(message.id)
+        await asyncio.to_thread(keep_draft, message_id, None)
+        await asyncio.to_thread(self.mark_posted, chat_id)
+        log.info("posted update in %s", chat_id)
+        await self.say(f"Sent to {self.titles.get(chat_id, chat_id)}")
 
     async def learn(self, message, chat_id, quiet=False):
         image = None
@@ -301,7 +376,7 @@ class Updater:
 
     async def refresh(self):
         if self.fixed is not None:
-            chats = {chat_id: "" for chat_id in self.fixed}
+            chats = dict(self.fixed)
         else:
             chats = await asyncio.to_thread(linked_chats)
         mine = {}
@@ -321,17 +396,17 @@ class Updater:
     def find(self, unit):
         unit = unit.lstrip("#").lower()
         for chat_id, title in self.titles.items():
-            if str(self.units.get(chat_id, "")).lower().split(" ")[0] == unit or re.search(rf"#\s*{re.escape(unit)}\b", title.lower()):
+            if str(self.units.get(chat_id, "")).lower().rstrip(".").lstrip("0") == unit.rstrip(".").lstrip("0") or re.search(rf"#\s*{re.escape(unit)}\b", title.lower()):
                 return chat_id
         return None
 
     def listing(self):
-        lines = [f"auto updates {'ON' if flag('all') == '1' else 'OFF'}, every {every_hours():g} h, "
+        lines = [f"Updates {'ON' if flag('all') == '1' else 'OFF'}, every {every_hours():g} h, "
                  f"shift {shift()[0]}:00-{shift()[1]}:00 Tashkent ({'on shift' if on_shift() else 'off shift'})"]
         for chat_id, title in sorted(self.titles.items(), key=lambda item: item[1]):
             current = state(chat_id)
             off = flag(f"chat:{chat_id}") == "0"
-            load = "no load" if not current else f"load {current['load'].get('load_number') or '?'}"
+            load = "no load, skipped" if not current else f"load {current['load'].get('load_number') or '?'}"
             last = self.posted_at(chat_id)
             when = f", last {last.astimezone(timezone(timedelta(hours=5))):%H:%M}" if last else ""
             lines.append(f"{title[:40]}: {'OFF, ' if off else ''}{load}{when}")
@@ -342,29 +417,65 @@ class Updater:
             return
         text = (event.raw_text or "").strip().lower()
         words = text.split()
-        if not words or words[0] not in ("on", "off", "list", "now", "help"):
+        if not words or words[0] not in ("on", "off", "list", "now", "help", "send", "skip"):
+            return
+        if words[0] in ("send", "skip"):
+            await self.answer_draft(event, words)
             return
         if words[0] == "help":
-            await self.say("on / off: all auto updates\non 109 / off 109: one truck\nnow 109: post an update now\nlist: trucks, loads, last post")
+            await self.say("Drafts come here every 3 h. Edit one if needed, then reply send or skip to it.\n"
+                           "send all - send every open draft\n"
+                           "off - stop all drafts\non - start them again\noff 109 / on 109 - one truck\n"
+                           "now 109 - a fresh draft now\nlist - trucks, loads, last post")
             return
         if words[0] == "list":
             await self.say(await asyncio.to_thread(self.listing))
             return
         if len(words) == 1 and words[0] in ("on", "off"):
             await asyncio.to_thread(set_flag, "all", "1" if words[0] == "on" else "0")
-            await self.say(f"auto updates {words[0].upper()}")
+            if words[0] == "off":
+                await self.say("Done. All updates are OFF now. No drafts until you write: on")
+            else:
+                await self.say(f"Done. All updates are ON now. A draft every {every_hours():g} h, {shift()[0]}:00-{shift()[1]}:00 Tashkent, "
+                               "only for groups with a load. Write off to stop.")
             return
         chat_id = self.find(words[1]) if len(words) > 1 else None
         if chat_id is None:
-            await self.say(f"no group for {words[1] if len(words) > 1 else '?'}")
+            await self.say(f"No group for {words[1] if len(words) > 1 else '?'} in your list. Write list to see them.")
             return
         if words[0] == "now":
-            if not await self.post(chat_id, asked=True):
-                return
-            await self.say(f"posted in {self.titles[chat_id]}")
+            await self.draft(chat_id, asked=True)
             return
         await asyncio.to_thread(set_flag, f"chat:{chat_id}", "1" if words[0] == "on" else "0")
-        await self.say(f"{self.titles[chat_id]}: {words[0].upper()}")
+        note = "" if flag("all") == "1" else " (all updates are still OFF, write on to start them)"
+        await self.say(f"Done. {self.titles[chat_id]}: updates {words[0].upper()} now{note}")
+
+    async def answer_draft(self, event, words):
+        pending = await asyncio.to_thread(drafts)
+        fresh = {k: v for k, v in pending.items()
+                 if datetime.now(timezone.utc) - datetime.fromisoformat(v["at"]) < timedelta(hours=DRAFT_HOURS)}
+        target = getattr(event, "reply_to_msg_id", None)
+        if target:
+            if target not in pending:
+                await self.say("That is not an open draft.")
+                return
+            chosen = {target: pending[target]}
+        elif len(words) > 1 and words[1] == "all":
+            chosen = fresh
+        elif len(fresh) == 1:
+            chosen = fresh
+        elif not fresh:
+            await self.say("No open drafts.")
+            return
+        else:
+            await self.say(f"{len(fresh)} drafts are open. Reply {words[0]} to the one you mean, or write {words[0]} all.")
+            return
+        for message_id, info in chosen.items():
+            if words[0] == "skip":
+                await asyncio.to_thread(keep_draft, message_id, None)
+                await self.say(f"Skipped {self.titles.get(info['chat_id'], info['chat_id'])}")
+            else:
+                await self.send_draft(message_id, info)
 
     async def on_message(self, event):
         chat_id = event.chat_id
@@ -380,7 +491,7 @@ class Updater:
         if await self.learn(event.message, chat_id):
             return
         if ASK.search(event.raw_text or "") and on_shift() and flag("all") == "1" and flag(f"chat:{chat_id}") != "0":
-            await self.post(chat_id, reply_to=event.id, asked=True)
+            await self.draft(chat_id, reply_to=event.id, asked=True)
 
     async def watch(self):
         checks = 0
@@ -405,8 +516,7 @@ class Updater:
                         continue
                     last = await asyncio.to_thread(self.posted_at, chat_id)
                     if last is None or datetime.now(timezone.utc) - last >= timedelta(hours=hours):
-                        if await self.post(chat_id):
-                            await asyncio.sleep(random.uniform(20, 60))
+                        await self.draft(chat_id)
                 except Exception:
                     log.exception("watch %s failed", chat_id)
 

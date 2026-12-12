@@ -1161,7 +1161,6 @@ writes update, status, eta or location, it replies:
     We are on the way to delivery
     ETA is on time
     Current location: <Samsara location of the linked truck>
-    Coordinates: <Samsara latitude, longitude>
 
 ETA is an OSRM drive time from the truck to the next stop, checked against the appointment. A stop counts as done when the
 truck was within 1.5 mi of it (checked every 5 min), the truck is 50+ mi closer to the next stop than the stop itself is and 30+ mi away from it, or the pickup appointment is 2 h past (delivery 12 h). Addresses the map cannot find fall back to their zip. Nothing is posted
@@ -1171,8 +1170,13 @@ is open (default 0, only when asked).
 
 `UPDATER_GROUPS=auto` covers every group the account is in that is linked to a Kaido truck (rechecked hourly; new groups get
 the last 48 h scanned for a load). Posts and answers only inside `UPDATER_SHIFT` (default 17-2, `UPDATER_TZ` Asia/Tashkent). A
-status-like message Leo types himself in a group resets that group's timer. Leo controls it from his Saved Messages: `on`/`off`
-(all, flag `updater-flag:all`), `on 109`/`off 109` (one group), `now 109`, `list`, `help`. It uses the same `HELPER_API_ID`/`HELPER_API_HASH`. Log: `logs/updater.log`.
+status-like message Leo types himself in a group resets that group's timer. Nothing is posted on its own: every 3 h (and when someone in a group asks) it
+sends Leo a draft in his Saved Messages (`DRAFT for <group>`, a `--------` line, then the text). Leo may edit that message, then
+replies `send` or `skip` to it; the text below the line as it stands then is posted (`send all`/`skip all`, or plain `send` when
+only one draft is open; drafts older than 3 h need a reply). Late ETAs come as a draft with a LATE line. Drafts are stored as
+`updater-draft:<message id>` in `helper_settings`. Other commands there: `on`/`off` (flag `updater-flag:all`), `on 109`/`off 109`,
+`now 109` (fresh draft), `list`, `help`. `UPDATER_GROUPS` is `chat_id:unit` pairs; the unit is looked up in `UPDATER_COMPANY`
+(5, DFK) because most of these groups are not linked to Kaido trucks. It uses the same `HELPER_API_ID`/`HELPER_API_HASH`. Log: `logs/updater.log`.
 
     venv/bin/python manage.py updater-login --phone +1XXXXXXXXXX     # then --code 12345, add --password if two-step is on
     systemctl enable --now kaido-updater        # deploy/kaido-updater.service
