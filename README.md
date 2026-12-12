@@ -1161,9 +1161,10 @@ writes update, status, eta or location, it replies:
     We are on the way to delivery
     ETA is on time
     Current location: <Samsara location of the linked truck>
+    Coordinates: <Samsara latitude, longitude>
 
 ETA is an OSRM drive time from the truck to the next stop, checked against the appointment. A stop counts as done when the
-truck was within 1.5 mi of it (checked every 5 min), or the pickup appointment is 2 h past (delivery 12 h). Nothing is posted
+truck was within 1.5 mi of it (checked every 5 min), the truck is 50+ mi closer to the next stop than the stop itself is and 30+ mi away from it, or the pickup appointment is 2 h past (delivery 12 h). Addresses the map cannot find fall back to their zip. Nothing is posted
 when the truck would be late, the Samsara position is over 2 h old, no load was seen or no truck is linked; the reason goes to
 `UPDATER_NOTIFY` (default `me`, the account's Saved Messages). `UPDATER_EVERY_HOURS` > 0 also posts on a timer while a load
 is open (default 0, only when asked). It uses the same `HELPER_API_ID`/`HELPER_API_HASH`. Log: `logs/updater.log`.

@@ -60,11 +60,19 @@ def miles_between(a, b):
     return 3958.8 * 2 * asin(sqrt(h))
 
 
+def where(truck):
+    latitude, longitude = float(truck["latitude"]), float(truck["longitude"])
+    return f"Current location: {truck['location'] or ''}\nCoordinates: {latitude:.5f}, {longitude:.5f}"
+
+
 def locate_stops(load):
     from . import trips
     stops = []
     for stop in load["stops"]:
         place = trips.geocode_address(stop["address"]) if stop.get("address") else None
+        zip_code = re.search(r"\b([A-Z]{2})\s*(\d{5})\b", stop.get("address") or "")
+        if not place and zip_code:
+            place = trips.geocode_address(f"{zip_code.group(2)}, {zip_code.group(1)}, USA")
         if place:
             stop = dict(stop, latitude=float(place["latitude"]), longitude=float(place["longitude"]))
         stops.append(stop)
@@ -110,7 +118,14 @@ def mark_arrivals(current, truck):
         grace = timedelta(hours=2 if stop["kind"] == "pickup" else 12)
         long_past = due is not None and now > due + grace
         later_reached = any(i > index for i in reached)
-        if near or long_past or later_reached:
+        passed = False
+        following = [s for s in current["load"]["stops"][index + 1:] if "latitude" in s]
+        if "latitude" in stop and following:
+            target = (following[0]["latitude"], following[0]["longitude"])
+            from_stop = miles_between((stop["latitude"], stop["longitude"]), target)
+            passed = (miles_between(here, target) < from_stop - 50
+                      and miles_between(here, (stop["latitude"], stop["longitude"])) > 30)
+        if near or long_past or later_reached or passed:
             reached.add(index)
             if near:
                 current.setdefault("at", {})[str(index)] = now.isoformat()
@@ -132,7 +147,6 @@ def status(chat_id):
     truck = truck_of(chat_id)
     if truck is None or truck["latitude"] is None:
         return None, "no truck with a Samsara location is linked to this group"
-    location = truck["location"] or f"{float(truck['latitude']):.4f}, {float(truck['longitude']):.4f}"
     stale = truck["located_at"] and datetime.now(timezone.utc) - truck["located_at"] > timedelta(hours=STALE_HOURS)
     if stale:
         return None, f"Samsara location is old ({truck['located_at']:%m/%d %H:%M} UTC)"
@@ -146,7 +160,7 @@ def status(chat_id):
     at = [i for i in current["reached"] if "latitude" in stops[i] and miles_between(here, (stops[i]["latitude"], stops[i]["longitude"])) <= ARRIVED_MILES]
     if at:
         word = "pickup" if stops[at[-1]]["kind"] == "pickup" else "delivery"
-        return f"Status update on the load\nWe are at the {word}\nCurrent location: {location}", None
+        return f"Status update on the load\nWe are at the {word}\n{where(truck)}", None
     if not upcoming:
         keep(chat_id, None)
         return None, "load looks delivered"
@@ -161,7 +175,7 @@ def status(chat_id):
         appt = due.strftime("%m/%d %-I:%M %p %Z")
         return None, f"running late to {word}: ETA {when}, appointment {appt}"
     line = "ETA is on time" if due is not None else f"ETA {trips.local(eta, stop['longitude']).strftime('%m/%d %-I:%M %p %Z')}"
-    return f"Status update on the load\nWe are on the way to {word}\n{line}\nCurrent location: {location}", None
+    return f"Status update on the load\nWe are on the way to {word}\n{line}\n{where(truck)}", None
 
 
 class Updater:
