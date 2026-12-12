@@ -141,6 +141,11 @@ PICTURE_SYSTEM = (
     "with city, state and zip, and the appointment window as 'YYYY-MM-DD HH:MM' or 'YYYY-MM-DD HH:MM - YYYY-MM-DD HH:MM'. "
     "Leave out what the picture does not show."
 )
+LOADED_TEXT = re.compile(r"\b(loaded|got loaded|picked up|pick ?up (is )?done|pu done|left (the )?(shipper|pickup|pick up)|"
+                         r"leaving (the )?(shipper|pickup)|rolling to|heading to (the )?(delivery|receiver|consignee)|"
+                         r"on the way to (the )?(delivery|receiver|consignee))\b", re.I)
+NOT_YET = re.compile(r"\?|\b(not|yet|still|wait|waiting|when|did|is he|are you|unload|unloaded|empty)\b", re.I)
+LEFT_MILES = 3
 BOL_TEXT = re.compile(r"\b(bol|b\.o\.l|bill of lading)\b", re.I)
 
 
@@ -254,6 +259,13 @@ def mark_stops(item, here, now):
         if index in reached:
             continue
         if stop["kind"] == "pickup":
+            if "latitude" in stop:
+                away = miles_between(here, (stop["latitude"], stop["longitude"]))
+                if away <= ARRIVED_MILES:
+                    item.setdefault("at", {})[str(index)] = now.isoformat()
+                elif away > LEFT_MILES and str(index) in item.get("at", {}) and not item.get("bol_at"):
+                    item["bol_at"] = now.isoformat()
+                    item["picked_by"] = "left pickup (Samsara)"
             if item.get("bol_at"):
                 reached.add(index)
             continue
@@ -284,7 +296,7 @@ def picked_up(item):
     return bool(item.get("bol_at"))
 
 
-def add_bol(current, message_id, seen_at):
+def add_bol(current, message_id, seen_at, why="BOL"):
     loads = loads_of(current)
     waiting = [item for item in loads if not item.get("bol_at") and (item.get("seen_at") or "") <= seen_at]
     if not waiting:
@@ -292,6 +304,7 @@ def add_bol(current, message_id, seen_at):
     item = waiting[0]
     item["bol_at"] = seen_at
     item["bol_message"] = message_id
+    item["picked_by"] = why
     for earlier in loads[:loads.index(item)]:
         earlier["reached"] = list(range(len(earlier["load"]["stops"])))
     current = dict(current)
@@ -344,7 +357,7 @@ def status(chat_id):
         return None, "no open load"
     item = current["loads"][0]
     if not picked_up(item):
-        return None, f"load {item['load'].get('load_number') or ''} has no BOL yet"
+        return None, f"load {item['load'].get('load_number') or ''} not picked up yet"
     stops = item["load"]["stops"]
     here = (float(truck["latitude"]), float(truck["longitude"]))
     upcoming = [i for i in range(len(stops)) if i not in item["reached"]]
@@ -421,8 +434,12 @@ class Updater:
         name = (message.file.name or "") if message.file else ""
         image = None
         is_image = message.photo or (message.document and (message.file.mime_type or "").startswith("image/"))
+        why = "BOL"
         if (message.media and BOL_TEXT.search(text)) or (message.document and not is_image and BOL_TEXT.search(name.replace("_", " "))):
             found = "bol"
+        elif not message.media and LOADED_TEXT.search(text) and not NOT_YET.search(text) and len(text) < 200:
+            found = "bol"
+            why = f"message: {text[:60]}"
         else:
             if is_image:
                 if (message.file.size or 0) > 8 * 1024 * 1024:
@@ -442,11 +459,11 @@ class Updater:
         if found == "bol":
             if not loads_of(current):
                 return None
-            current, item = add_bol(current, message.id, seen_at)
+            current, item = add_bol(current, message.id, seen_at, why)
             if item is None:
                 return None
             await asyncio.to_thread(keep, chat_id, current)
-            log.info("BOL for load %s in %s (message %s)", item["load"].get("load_number") or "", chat_id, message.id)
+            log.info("picked up load %s in %s (message %s, %s)", item["load"].get("load_number") or "", chat_id, message.id, why)
             return "bol"
         await asyncio.to_thread(keep, chat_id, add_load(current, found, message.id, seen_at))
         stops = ", ".join(f"{s['kind']} {s.get('address') or '?'}" for s in found["stops"])
@@ -501,7 +518,7 @@ class Updater:
             off = flag(f"chat:{chat_id}") == "0"
             open_loads = loads_of(current)
             load = "no load, skipped" if not open_loads else ", ".join(
-                f"load {item['load'].get('load_number') or '?'}{' loaded' if picked_up(item) else ' (no BOL yet)'}" for item in open_loads)
+                f"load {item['load'].get('load_number') or '?'}{' loaded' if picked_up(item) else ' (not picked up)'}" for item in open_loads)
             last = self.posted_at(chat_id)
             when = f", last {last.astimezone(timezone(timedelta(hours=5))):%H:%M}" if last else ""
             lines.append(f"{title[:40]}: {'OFF, ' if off else ''}{load}{when}")
