@@ -1173,7 +1173,10 @@ counts as done when the truck was within 1.5 mi (checked every 5 min), 12 h afte
 against the delivery appointment. Stale Samsara (2 h+), not picked up or no load: nothing posted, and the
 reason ("Not sent: ...") goes to Leo's Saved Messages (`UPDATER_NOTIFY`, default `me`); a post is confirmed with
 "Done. Sent to ...". `list` shows each group's open loads and last send, `help` the commands. Loads and pickups are still
-tracked all the time (every 5 min, from new group messages; on start each group's last 72 h, 12 pictures, is scanned).
+tracked all the time (every 5 min, from new group messages; a group never seen before has its last 72 h, 12 pictures,
+scanned in the background, or right before its first `send`). Commands work as soon as it starts; a command sent while it
+was down is answered on start if under 15 min old (`updater-flag:last-command` holds the last one handled). Word order is
+free (`1300 send`).
 Log: `logs/updater.log`.
 
     venv/bin/python manage.py updater-login --phone +1XXXXXXXXXX     # then --code 12345, add --password if two-step is on

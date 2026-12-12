@@ -488,12 +488,28 @@ class Updater:
         new = [chat_id for chat_id in mine if chat_id not in self.titles]
         self.titles = mine
         self.units = {chat_id: chats[chat_id] for chat_id in mine}
-        for chat_id in new:
+        asyncio.ensure_future(self.scan(new))
+
+    async def scan(self, chat_ids):
+        for chat_id in chat_ids:
+            if await asyncio.to_thread(state, chat_id):
+                continue
+            try:
+                await self.backfill(chat_id)
+            except Exception:
+                log.exception("backfill %s failed", chat_id)
+                continue
             if not await asyncio.to_thread(state, chat_id):
-                try:
-                    await self.backfill(chat_id)
-                except Exception:
-                    log.exception("backfill %s failed", chat_id)
+                await asyncio.to_thread(keep, chat_id, {"loads": []})
+
+    async def catch_up(self):
+        from .db import one
+        row = await asyncio.to_thread(one, "select value from helper_settings where key = 'updater-flag:last-command'")
+        last = int(row["value"]) if row else 0
+        since = datetime.now(timezone.utc) - timedelta(minutes=15)
+        missed = [m async for m in self.client.iter_messages("me", limit=10) if m.out and m.id > last and m.date > since]
+        for message in reversed(missed):
+            await self.on_command(message)
 
     def find(self, unit):
         unit = unit.lstrip("#").lower()
@@ -518,8 +534,14 @@ class Updater:
         if event.id in self.sent:
             return
         words = (event.raw_text or "").strip().lower().replace(",", " ").split()
+        if "send" in words:
+            words = ["send"] + [word for word in words if word != "send"]
         if not words or words[0] not in ("send", "list", "help"):
             return
+        from .db import execute
+        await asyncio.to_thread(execute, """insert into helper_settings (key, value) values ('updater-flag:last-command', %s)
+                                            on conflict (key) do update set value = excluded.value, updated_at = now()""",
+                                str(event.id))
         if words[0] == "help" or (words[0] == "send" and len(words) == 1):
             await self.say("send 109 - post an update in 109's group\nsend 109 714 - several trucks\n"
                            "send all - every truck that is loaded\nlist - trucks and their loads")
@@ -542,6 +564,7 @@ class Updater:
                 else:
                     targets.append(chat_id)
         for chat_id in targets:
+            await self.scan([chat_id])
             if await self.post(chat_id, asked=True):
                 await self.say(f"Done. Sent to {self.titles[chat_id]}")
 
@@ -597,9 +620,10 @@ def run():
         updater.fixed = None if chats == "auto" else chats
         await client.start()
         updater.me = await client.get_me()
-        await updater.refresh()
         client.add_event_handler(updater.on_message, events.NewMessage())
         client.add_event_handler(updater.on_command, events.NewMessage(chats=[updater.me.id], outgoing=True))
+        await updater.refresh()
+        await updater.catch_up()
         asyncio.ensure_future(updater.watch())
         log.info("updater up as %s in %s", updater.me.id, sorted(updater.titles))
         await client.run_until_disconnected()
