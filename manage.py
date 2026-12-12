@@ -186,6 +186,16 @@ def cmd_helper_prepare(args):
     print(f"{helper_knowledge.prepare()} pictures rendered")
 
 
+def cmd_updater(args):
+    from app import updater
+    updater.run()
+
+
+def cmd_updater_login(args):
+    from app import updater
+    updater.login(args.phone, args.code, args.password)
+
+
 def cmd_helper_login(args):
     from app import helper
     helper.login(args.phone, args.code, args.password)
@@ -1028,6 +1038,12 @@ def main():
     hlogin.add_argument("--code")
     hlogin.add_argument("--password")
     hlogin.set_defaults(func=cmd_helper_login)
+    sub.add_parser("updater", help="post load status updates from the updater Telegram account").set_defaults(func=cmd_updater)
+    ulogin = sub.add_parser("updater-login", help="log the updater account into Telegram: QR code, or --phone then --code")
+    ulogin.add_argument("--phone")
+    ulogin.add_argument("--code")
+    ulogin.add_argument("--password")
+    ulogin.set_defaults(func=cmd_updater_login)
 
     demo = sub.add_parser("demo", help="add sample trucks, drivers, fuel and a breakdown")
     demo.add_argument("--company", required=True)

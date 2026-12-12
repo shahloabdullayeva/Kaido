@@ -1149,3 +1149,24 @@ Her writing style lives in `.helper_style` (mode 600, not in git, since it quote
 
 The session is stored in `.helper_session` (mode 600, not in git). Telegram > Devices shows it as `HELPER_DEVICE` (default "Rocky Linux Server", with the version from /etc/os-release); the app name next to it is the title of the my.telegram.org app behind `HELPER_API_ID`. `HELPER_API_ID`/`HELPER_API_HASH` are her
 my.telegram.org app keys. Log: `logs/helper.log`.
+
+## Load status updater (updater account)
+
+`app/updater.py` runs on a separate Telegram account (Telethon, session `.updater_session`, not in git) in the groups in
+`UPDATER_GROUPS`. When someone posts a load picture (rate con or dispatch screenshot, read by `trips.read_load_image`) or a
+load text post, it saves the stops with map points in `helper_settings` (key `updater:<chat id>`). When someone in the group
+writes update, status, eta or location, it replies:
+
+    Status update on the load
+    We are on the way to delivery
+    ETA is on time
+    Current location: <Samsara location of the linked truck>
+
+ETA is an OSRM drive time from the truck to the next stop, checked against the appointment. A stop counts as done when the
+truck was within 1.5 mi of it (checked every 5 min), or the pickup appointment is 2 h past (delivery 12 h). Nothing is posted
+when the truck would be late, the Samsara position is over 2 h old, no load was seen or no truck is linked; the reason goes to
+`UPDATER_NOTIFY` (default `me`, the account's Saved Messages). `UPDATER_EVERY_HOURS` > 0 also posts on a timer while a load
+is open (default 0, only when asked). It uses the same `HELPER_API_ID`/`HELPER_API_HASH`. Log: `logs/updater.log`.
+
+    venv/bin/python manage.py updater-login --phone +1XXXXXXXXXX     # then --code 12345, add --password if two-step is on
+    systemctl enable --now kaido-updater        # deploy/kaido-updater.service

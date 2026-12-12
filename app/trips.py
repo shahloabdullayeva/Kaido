@@ -1061,8 +1061,6 @@ def image_of(message):
 
 
 def read_screenshot(file_id, media_type):
-    import base64
-    from pydantic import BaseModel
     from . import advisor
     if not advisor.available() or advisor.over_budget():
         return None
@@ -1073,9 +1071,18 @@ def read_screenshot(file_id, media_type):
     picture = requests.get(f"https://api.telegram.org/file/bot{config.TELEGRAM_BOT_TOKEN}/{path}", timeout=60)
     if not picture.ok or len(picture.content) > 8 * 1024 * 1024:
         return None
+    return read_load_image(picture.content)
+
+
+def read_load_image(data):
+    import base64
+    from pydantic import BaseModel
+    from . import advisor
+    if not advisor.available() or advisor.over_budget():
+        return None
     from io import BytesIO
     from PIL import Image
-    image = Image.open(BytesIO(picture.content))
+    image = Image.open(BytesIO(data))
     image.thumbnail((1800, 1800))
     out = BytesIO()
     image.convert("RGB").save(out, "JPEG", quality=85)

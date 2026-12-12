@@ -11,3 +11,5 @@ models/
 .helper_session
 .helper_login
 .helper_style
+.updater_session
+.updater_login
