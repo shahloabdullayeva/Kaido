@@ -17,7 +17,6 @@ ARRIVED_MILES = 1.5
 STALE_HOURS = 2
 MAX_LOADS = 5
 LOAD_DAYS = 7
-ASK = re.compile(r"\b(update|status|eta|location|where (are|is) (you|the truck|he|she))\b", re.I)
 
 
 def groups():
@@ -36,34 +35,6 @@ def groups():
 def company():
     value = os.environ.get("UPDATER_COMPANY", "").strip()
     return int(value) if value else None
-
-
-def every_hours():
-    return float(os.environ.get("UPDATER_EVERY_HOURS", "0") or 0)
-
-
-def shift():
-    start, end = os.environ.get("UPDATER_SHIFT", "17-2").split("-")
-    return int(start), int(end)
-
-
-def on_shift(moment=None):
-    from zoneinfo import ZoneInfo
-    hour = (moment or datetime.now(timezone.utc)).astimezone(ZoneInfo(os.environ.get("UPDATER_TZ", "Asia/Tashkent"))).hour
-    start, end = shift()
-    return start <= hour < end if start < end else hour >= start or hour < end
-
-
-def flag(key, default="1"):
-    from .db import one
-    row = one("select value from helper_settings where key = %s", (f"updater-flag:{key}",))
-    return row["value"] if row else default
-
-
-def set_flag(key, value):
-    from .db import execute
-    execute("""insert into helper_settings (key, value) values (%s, %s)
-               on conflict (key) do update set value = excluded.value, updated_at = now()""", (f"updater-flag:{key}", value))
 
 
 def linked_chats():
@@ -290,6 +261,15 @@ def mark_stops(item, here, now):
     return item
 
 
+def label(item):
+    load = item["load"]
+    if load.get("load_number"):
+        return f"load {load['load_number']}"
+    drops = [s for s in load["stops"] if s["kind"] != "pickup"]
+    city = re.search(r"([A-Za-z .'-]+),\s*([A-Z]{2})\b", (drops[-1].get("address") or "") if drops else "")
+    return f"load to {city.group(1).strip()}, {city.group(2)}" if city else "load"
+
+
 def done(item):
     return len(item["reached"]) == len(item["load"]["stops"])
 
@@ -366,7 +346,7 @@ def status(chat_id):
         return None, "no open load"
     item = current["loads"][0]
     if not picked_up(item):
-        return None, f"load {item['load'].get('load_number') or ''} not picked up yet"
+        return None, f"{label(item)} not picked up yet"
     stops = item["load"]["stops"]
     here = (float(truck["latitude"]), float(truck["longitude"]))
     upcoming = [i for i in range(len(stops)) if i not in item["reached"]]
@@ -431,7 +411,7 @@ class Updater:
             if problem:
                 log.info("%s skipped: %s", chat_id, problem)
                 if asked:
-                    await self.tell(chat_id, f"Not posted: {problem}")
+                    await self.tell(chat_id, f"Not sent: {problem}")
                 return False
             async with self.client.action(chat_id, "typing"):
                 await asyncio.sleep(min(8, 2 + len(text) / 25) + random.uniform(0, 2))
@@ -523,68 +503,56 @@ class Updater:
         return None
 
     def listing(self):
-        lines = [f"Updates {'ON' if flag('all') == '1' else 'OFF'}, every {every_hours():g} h, "
-                 f"shift {shift()[0]}:00-{shift()[1]}:00 Tashkent ({'on shift' if on_shift() else 'off shift'})"]
+        lines = ["Write send 109 to post an update."]
         for chat_id, title in sorted(self.titles.items(), key=lambda item: item[1]):
             current = state(chat_id)
-            off = flag(f"chat:{chat_id}") == "0"
             open_loads = loads_of(current)
-            load = "no load, skipped" if not open_loads else ", ".join(
-                f"load {item['load'].get('load_number') or '?'}{' loaded' if picked_up(item) else ' (not picked up)'}" for item in open_loads)
+            load = "no load" if not open_loads else ", ".join(
+                f"{label(item)}{' - loaded' if picked_up(item) else ' - not picked up'}" for item in open_loads)
             last = self.posted_at(chat_id)
-            when = f", last {last.astimezone(timezone(timedelta(hours=5))):%H:%M}" if last else ""
-            lines.append(f"{title[:40]}: {'OFF, ' if off else ''}{load}{when}")
+            when = f", last sent {last.astimezone(timezone(timedelta(hours=5))):%m/%d %H:%M}" if last else ""
+            lines.append(f"{title[:40]}: {load}{when}")
         return "\n".join(lines)
 
     async def on_command(self, event):
         if event.id in self.sent:
             return
-        text = (event.raw_text or "").strip().lower()
-        words = text.split()
-        if not words or words[0] not in ("on", "off", "list", "now", "help"):
+        words = (event.raw_text or "").strip().lower().replace(",", " ").split()
+        if not words or words[0] not in ("send", "list", "help"):
             return
-        if words[0] == "help":
-            await self.say("off - stop all updates\non - start all updates\noff 109 / on 109 - one truck\n"
-                           "now 109 - post an update now\nlist - trucks, loads, last post")
+        if words[0] == "help" or (words[0] == "send" and len(words) == 1):
+            await self.say("send 109 - post an update in 109's group\nsend 109 714 - several trucks\n"
+                           "send all - every truck that is loaded\nlist - trucks and their loads")
             return
         if words[0] == "list":
             await self.say(await asyncio.to_thread(self.listing))
             return
-        if len(words) == 1 and words[0] in ("on", "off"):
-            await asyncio.to_thread(set_flag, "all", "1" if words[0] == "on" else "0")
-            if words[0] == "off":
-                await self.say("Done. All updates are OFF now. Nothing will be posted until you write: on")
-            else:
-                await self.say(f"Done. All updates are ON now. Every {every_hours():g} h, {shift()[0]}:00-{shift()[1]}:00 Tashkent, "
-                               "only for loaded trucks. Write off to stop.")
-            return
-        chat_id = self.find(words[1]) if len(words) > 1 else None
-        if chat_id is None:
-            await self.say(f"No group for {words[1] if len(words) > 1 else '?'} in your list. Write list to see them.")
-            return
-        if words[0] == "now":
+        if words[1] == "all":
+            targets = [chat_id for chat_id in sorted(self.titles, key=lambda c: self.titles[c])
+                       if any(picked_up(item) for item in loads_of(await asyncio.to_thread(state, chat_id)))]
+            if not targets:
+                await self.say("No loaded trucks right now, nothing sent.")
+                return
+        else:
+            targets = []
+            for unit in words[1:]:
+                chat_id = self.find(unit)
+                if chat_id is None:
+                    await self.say(f"No group for {unit} in your list. Write list to see them.")
+                else:
+                    targets.append(chat_id)
+        for chat_id in targets:
             if await self.post(chat_id, asked=True):
-                await self.say(f"Done. Posted in {self.titles[chat_id]}")
-            return
-        await asyncio.to_thread(set_flag, f"chat:{chat_id}", "1" if words[0] == "on" else "0")
-        note = "" if flag("all") == "1" else " (all updates are still OFF, write on to start them)"
-        await self.say(f"Done. {self.titles[chat_id]}: updates {words[0].upper()} now{note}")
+                await self.say(f"Done. Sent to {self.titles[chat_id]}")
 
     async def on_message(self, event):
         chat_id = event.chat_id
-        if chat_id not in self.titles:
-            return
-        if event.out:
-            if event.id not in self.sent and ASK.search(event.raw_text or ""):
-                await asyncio.to_thread(self.mark_posted, chat_id)
+        if chat_id not in self.titles or event.out:
             return
         sender = await event.get_sender()
         if sender is None or getattr(sender, "bot", False):
             return
-        if await self.learn(event.message, chat_id):
-            return
-        if ASK.search(event.raw_text or "") and on_shift() and flag("all") == "1" and flag(f"chat:{chat_id}") != "0":
-            await self.post(chat_id, reply_to=event.id, asked=True)
+        await self.learn(event.message, chat_id)
 
     async def watch(self):
         checks = 0
@@ -596,21 +564,12 @@ class Updater:
                     await self.refresh()
                 except Exception:
                     log.exception("refresh failed")
-            hours = every_hours()
-            auto = hours and on_shift() and await asyncio.to_thread(flag, "all") == "1"
             for chat_id in list(self.titles):
                 try:
                     current = await asyncio.to_thread(state, chat_id)
-                    if not current:
-                        continue
-                    truck = await asyncio.to_thread(truck_of, chat_id)
-                    await asyncio.to_thread(keep, chat_id, mark_arrivals(current, truck))
-                    if not auto or await asyncio.to_thread(flag, f"chat:{chat_id}") == "0":
-                        continue
-                    last = await asyncio.to_thread(self.posted_at, chat_id)
-                    if last is None or datetime.now(timezone.utc) - last >= timedelta(hours=hours):
-                        if await self.post(chat_id):
-                            await asyncio.sleep(random.uniform(20, 60))
+                    if current:
+                        truck = await asyncio.to_thread(truck_of, chat_id)
+                        await asyncio.to_thread(keep, chat_id, mark_arrivals(current, truck))
                 except Exception:
                     log.exception("watch %s failed", chat_id)
 

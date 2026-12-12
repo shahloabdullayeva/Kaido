@@ -1154,8 +1154,8 @@ my.telegram.org app keys. Log: `logs/helper.log`.
 
 `app/updater.py` runs on Leo's Telegram account ("Leo | Update Department", Telethon, session `.updater_session`, not in git)
 in the groups in `UPDATER_GROUPS` (`chat_id:unit` pairs; the unit is looked up in company `UPDATER_COMPANY`, 5 = DFK, because
-most of these groups are not linked to Kaido trucks). It posts on its own, every `UPDATER_EVERY_HOURS` (3) during
-`UPDATER_SHIFT` (17-2, `UPDATER_TZ` Asia/Tashkent), and when someone in the group writes update, status, eta or location:
+most of these groups are not linked to Kaido trucks). Nothing is posted on its own: Leo writes `send 109` (or
+`send 109 714`, `send all` for every loaded truck) in his Saved Messages and it posts this in that group:
 
     Status update on the load
     We are on the way to delivery
@@ -1170,12 +1170,11 @@ name says BOL), a plain message says so ("loaded", "picked up", "PU done", "left
 later load closes the earlier ones. No updates before pickup, so never "on the way to pickup". A delivery
 counts as done when the truck was within 1.5 mi (checked every 5 min), 12 h after its appointment, or when the truck is
 50+ mi closer to the next stop. ETA is the OSRM truck drive time plus a 30 min break and a 10 h rest for every 11 h of driving, checked
-against the delivery appointment. Stale Samsara (2 h+), not picked up or no load: nothing posted; asked-for cases are
-noted in Leo's Saved Messages (`UPDATER_NOTIFY`, default `me`). On start each group's last 72 h (12 pictures) is scanned.
-A status-like message Leo types himself in a group restarts that group's 3 h.
-
-Leo's commands in his Saved Messages: `off` / `on` (all, flag `updater-flag:all`), `off 109` / `on 109`, `now 109`,
-`list`, `help`. Each answers with a confirmation. Log: `logs/updater.log`.
+against the delivery appointment. Stale Samsara (2 h+), not picked up or no load: nothing posted, and the
+reason ("Not sent: ...") goes to Leo's Saved Messages (`UPDATER_NOTIFY`, default `me`); a post is confirmed with
+"Done. Sent to ...". `list` shows each group's open loads and last send, `help` the commands. Loads and pickups are still
+tracked all the time (every 5 min, from new group messages; on start each group's last 72 h, 12 pictures, is scanned).
+Log: `logs/updater.log`.
 
     venv/bin/python manage.py updater-login --phone +1XXXXXXXXXX     # then --code 12345, add --password if two-step is on
     systemctl enable --now kaido-updater        # deploy/kaido-updater.service
