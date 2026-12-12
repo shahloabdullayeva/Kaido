@@ -1152,31 +1152,28 @@ my.telegram.org app keys. Log: `logs/helper.log`.
 
 ## Load status updater (updater account)
 
-`app/updater.py` runs on a separate Telegram account (Telethon, session `.updater_session`, not in git) in the groups in
-`UPDATER_GROUPS`. When someone posts a load picture (rate con or dispatch screenshot, read by `trips.read_load_image`) or a
-load text post, it saves the stops with map points in `helper_settings` (key `updater:<chat id>`). When someone in the group
-writes update, status, eta or location, it replies:
+`app/updater.py` runs on Leo's Telegram account ("Leo | Update Department", Telethon, session `.updater_session`, not in git)
+in the groups in `UPDATER_GROUPS` (`chat_id:unit` pairs; the unit is looked up in company `UPDATER_COMPANY`, 5 = DFK, because
+most of these groups are not linked to Kaido trucks). It posts on its own, every `UPDATER_EVERY_HOURS` (3) during
+`UPDATER_SHIFT` (17-2, `UPDATER_TZ` Asia/Tashkent), and when someone in the group writes update, status, eta or location:
 
     Status update on the load
     We are on the way to delivery
     ETA is on time
-    Current location: <Samsara location of the linked truck>
+    Current location: <Samsara location>
 
-ETA is an OSRM drive time from the truck to the next stop, checked against the appointment. A stop counts as done when the
-truck was within 1.5 mi of it (checked every 5 min), the truck is 50+ mi closer to the next stop than the stop itself is and 30+ mi away from it, or the pickup appointment is 2 h past (delivery 12 h). Addresses the map cannot find fall back to their zip. Nothing is posted
-when the truck would be late, the Samsara position is over 2 h old, no load was seen or no truck is linked; the reason goes to
-`UPDATER_NOTIFY` (default `me`, the account's Saved Messages). `UPDATER_EVERY_HOURS` > 0 also posts on a timer while a load
-is open (default 0, only when asked).
+Pictures posted in a group are sorted by `AI_PHOTO_MODEL` into load / BOL / other (`read_picture`); text load posts go
+through `trips.parse_load`. Every load is queued (`helper_settings` key `updater:<chat id>`, up to 5, 7 days). A load becomes
+active only when a BOL follows it in the group (a BOL picture, or a photo/file whose caption or file name says BOL); a
+BOL for a later load closes the earlier ones. No updates before the BOL, so never "on the way to pickup". A delivery
+counts as done when the truck was within 1.5 mi (checked every 5 min), 12 h after its appointment, or when the truck is
+50+ mi closer to the next stop. ETA is an OSRM drive time against the appointment ("ETA is on time", or the time when there
+is no appointment). Late, stale Samsara (2 h+), no BOL or no load: nothing posted; late and asked-for cases are noted in
+Leo's Saved Messages (`UPDATER_NOTIFY`, default `me`). On start each group's last 72 h (12 pictures) is scanned.
+A status-like message Leo types himself in a group restarts that group's 3 h.
 
-`UPDATER_GROUPS=auto` covers every group the account is in that is linked to a Kaido truck (rechecked hourly; new groups get
-the last 48 h scanned for a load). Posts and answers only inside `UPDATER_SHIFT` (default 17-2, `UPDATER_TZ` Asia/Tashkent). A
-status-like message Leo types himself in a group resets that group's timer. Nothing is posted on its own: every 3 h (and when someone in a group asks) it
-sends Leo a draft in his Saved Messages (`DRAFT for <group>`, a `--------` line, then the text). Leo may edit that message, then
-replies `send` or `skip` to it; the text below the line as it stands then is posted (`send all`/`skip all`, or plain `send` when
-only one draft is open; drafts older than 3 h need a reply). Late ETAs come as a draft with a LATE line. Drafts are stored as
-`updater-draft:<message id>` in `helper_settings`. Other commands there: `on`/`off` (flag `updater-flag:all`), `on 109`/`off 109`,
-`now 109` (fresh draft), `list`, `help`. `UPDATER_GROUPS` is `chat_id:unit` pairs; the unit is looked up in `UPDATER_COMPANY`
-(5, DFK) because most of these groups are not linked to Kaido trucks. It uses the same `HELPER_API_ID`/`HELPER_API_HASH`. Log: `logs/updater.log`.
+Leo's commands in his Saved Messages: `off` / `on` (all, flag `updater-flag:all`), `off 109` / `on 109`, `now 109`,
+`list`, `help`. Each answers with a confirmation. Log: `logs/updater.log`.
 
     venv/bin/python manage.py updater-login --phone +1XXXXXXXXXX     # then --code 12345, add --password if two-step is on
     systemctl enable --now kaido-updater        # deploy/kaido-updater.service
