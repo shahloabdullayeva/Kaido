@@ -16,6 +16,8 @@ CHECK_SECONDS = 300
 ARRIVED_MILES = 1.5
 STALE_HOURS = 2
 MAX_LOADS = 5
+SCAN_DAYS = 14
+SCAN_READS = 40
 LOAD_DAYS = 7
 
 
@@ -120,7 +122,7 @@ LEFT_MILES = 3
 BOL_TEXT = re.compile(r"\b(bol|b\.o\.l|bill of lading)\b", re.I)
 
 
-def read_picture(data):
+def read_picture(data, media_type="image/jpeg"):
     import base64
     from io import BytesIO
     from typing import Literal
@@ -131,10 +133,16 @@ def read_picture(data):
     from .config import config
     if not advisor.available() or advisor.over_budget():
         return None, None
-    image = Image.open(BytesIO(data))
-    image.thumbnail((1600, 1600))
-    out = BytesIO()
-    image.convert("RGB").save(out, "JPEG", quality=85)
+    if media_type == "application/pdf":
+        block = {"type": "document", "source": {"type": "base64", "media_type": "application/pdf",
+                                                "data": base64.standard_b64encode(data).decode()}}
+    else:
+        image = Image.open(BytesIO(data))
+        image.thumbnail((1600, 1600))
+        out = BytesIO()
+        image.convert("RGB").save(out, "JPEG", quality=85)
+        block = {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
+                                             "data": base64.standard_b64encode(out.getvalue()).decode()}}
 
     class Stop(BaseModel):
         kind: str
@@ -150,10 +158,7 @@ def read_picture(data):
 
     response = anthropic.Anthropic(api_key=config.ANTHROPIC_API_KEY).messages.parse(
         model=config.AI_PHOTO_MODEL, max_tokens=1500, system=PICTURE_SYSTEM, output_config={"effort": "low"},
-        messages=[{"role": "user", "content": [
-            {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
-                                         "data": base64.standard_b64encode(out.getvalue()).decode()}},
-            {"type": "text", "text": "What is this picture?"}]}],
+        messages=[{"role": "user", "content": [block, {"type": "text", "text": "What is this picture?"}]}],
         output_format=Picture,
     )
     advisor._remember(response.usage, config.AI_PHOTO_MODEL)
@@ -171,10 +176,10 @@ def read_picture(data):
     return "load", load
 
 
-def read_load(text=None, image=None):
+def read_load(text=None, image=None, media_type="image/jpeg"):
     from . import trips
     if image is not None:
-        kind, load = read_picture(image)
+        kind, load = read_picture(image, media_type)
         if kind != "load":
             return kind
     else:
@@ -425,6 +430,8 @@ class Updater:
         text = message.raw_text or ""
         name = (message.file.name or "") if message.file else ""
         image = None
+        media_type = "image/jpeg"
+        is_pdf = bool(message.document) and (message.file.mime_type or "") == "application/pdf"
         is_image = message.photo or (message.document and (message.file.mime_type or "").startswith("image/"))
         why = "BOL"
         if (message.media and BOL_TEXT.search(text)) or (message.document and not is_image and BOL_TEXT.search(name.replace("_", " "))):
@@ -433,14 +440,19 @@ class Updater:
             found = "bol"
             why = f"message: {text[:60]}"
         else:
-            if is_image:
+            if is_pdf:
+                if (message.file.size or 0) > 8 * 1024 * 1024:
+                    return None
+                image = await message.download_media(bytes)
+                media_type = "application/pdf"
+            elif is_image:
                 if (message.file.size or 0) > 8 * 1024 * 1024:
                     return None
                 image = await message.download_media(bytes)
             elif len(text) < 60:
                 return None
             try:
-                found = await asyncio.to_thread(read_load, text, image)
+                found = await asyncio.to_thread(read_load, text, image, media_type)
             except Exception:
                 log.exception("picture in %s not read", chat_id)
                 return None
@@ -462,19 +474,49 @@ class Updater:
         log.info("load %s saved in %s: %s", found.get("load_number") or "", chat_id, stops)
         return "load"
 
+    def is_driver(self, sender, chat_id):
+        title = self.titles.get(chat_id, "").lower()
+        name = (getattr(sender, "first_name", None) or "").strip().lower()
+        return bool(name) and len(name) > 2 and name.split()[0] in title
+
     async def backfill(self, chat_id):
-        since = datetime.now(timezone.utc) - timedelta(hours=72)
-        images = 0
-        found = []
-        async for message in self.client.iter_messages(chat_id, limit=400):
-            if message.date < since or images >= 12:
+        since = datetime.now(timezone.utc) - timedelta(days=SCAN_DAYS)
+        newer = []
+        reads = 0
+        found = None
+        async for message in self.client.iter_messages(chat_id, limit=2000):
+            if message.date < since:
                 break
+            sender = await message.get_sender()
+            if sender is None or getattr(sender, "bot", False) or message.out:
+                continue
+            media = message.photo or message.document
+            if media and self.is_driver(sender, chat_id):
+                newer.append(message)
+                continue
+            if media:
+                reads += 1
+                if reads > SCAN_READS:
+                    break
+            elif len(message.raw_text or "") < 60:
+                newer.append(message)
+                continue
+            if await self.learn(message, chat_id, quiet=True) == "load":
+                found = message
+                break
+            newer.append(message)
+        if found is None:
+            log.info("no load in %s in the last %s days", chat_id, SCAN_DAYS)
+            return
+        log.info("backfilled load in %s from message %s", chat_id, found.id)
+        reads = 0
+        for message in reversed(newer):
             if message.photo or message.document:
-                images += 1
-            found.append(message)
-        for message in reversed(found):
-            if await self.learn(message, chat_id, quiet=True):
-                log.info("backfilled load in %s from message %s", chat_id, message.id)
+                reads += 1
+                if reads > SCAN_READS:
+                    break
+            if await self.learn(message, chat_id, quiet=True) == "bol":
+                return
 
     async def refresh(self):
         if self.fixed is not None:
@@ -492,15 +534,20 @@ class Updater:
 
     async def scan(self, chat_ids):
         for chat_id in chat_ids:
-            if await asyncio.to_thread(state, chat_id):
+            current = await asyncio.to_thread(state, chat_id)
+            if loads_of(current):
+                continue
+            last = (current or {}).get("scanned_at")
+            if last and datetime.now(timezone.utc) - datetime.fromisoformat(last) < timedelta(hours=1):
                 continue
             try:
                 await self.backfill(chat_id)
             except Exception:
                 log.exception("backfill %s failed", chat_id)
                 continue
-            if not await asyncio.to_thread(state, chat_id):
-                await asyncio.to_thread(keep, chat_id, {"loads": []})
+            current = await asyncio.to_thread(state, chat_id) or {"loads": []}
+            current["scanned_at"] = datetime.now(timezone.utc).isoformat()
+            await asyncio.to_thread(keep, chat_id, current)
 
     async def catch_up(self):
         from .db import one
@@ -541,7 +588,7 @@ class Updater:
         from .db import execute
         await asyncio.to_thread(execute, """insert into helper_settings (key, value) values ('updater-flag:last-command', %s)
                                             on conflict (key) do update set value = excluded.value, updated_at = now()""",
-                                str(event.id))
+                                (str(event.id),))
         if words[0] == "help" or (words[0] == "send" and len(words) == 1):
             await self.say("send 109 - post an update in 109's group\nsend 109 714 - several trucks\n"
                            "send all - every truck that is loaded\nlist - trucks and their loads")
