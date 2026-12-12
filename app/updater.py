@@ -16,8 +16,8 @@ CHECK_SECONDS = 300
 ARRIVED_MILES = 1.5
 STALE_HOURS = 2
 MAX_LOADS = 5
-SCAN_DAYS = 14
-SCAN_READS = 40
+SCAN_DAYS = 60
+SCAN_READS = 60
 LOAD_DAYS = 7
 
 
@@ -285,7 +285,16 @@ def picked_up(item):
 
 def add_bol(current, message_id, seen_at, why="BOL"):
     loads = loads_of(current)
-    waiting = [item for item in loads if not item.get("bol_at") and (item.get("seen_at") or "") <= seen_at]
+    def too_early(item):
+        firsts = [s for s in item["load"]["stops"] if s["kind"] == "pickup" and s.get("window_start") and "longitude" in s]
+        if not firsts:
+            return False
+        from . import trips
+        start = trips.window_moment(firsts[0]["window_start"], firsts[0]["longitude"])
+        return datetime.fromisoformat(seen_at) < start - timedelta(hours=2)
+
+    waiting = [item for item in loads if not item.get("bol_at") and (item.get("seen_at") or "") <= seen_at
+               and not too_early(item)]
     if not waiting:
         return current, None
     item = waiting[0]
@@ -299,12 +308,40 @@ def add_bol(current, message_id, seen_at, why="BOL"):
     return current, item
 
 
+def left_pickup(item, truck):
+    from .db import rows
+    pickups = [s for s in item["load"]["stops"] if s["kind"] == "pickup" and "latitude" in s]
+    if not pickups or truck is None:
+        return None
+    since = item.get("seen_at") or (datetime.now(timezone.utc) - timedelta(days=3)).isoformat()
+    stop = pickups[-1]
+    box = 0.05
+    near = rows("""select recorded_at from truck_positions where truck_id = %s and recorded_at >= %s
+                     and latitude between %s and %s and longitude between %s and %s order by recorded_at limit 500""",
+                (truck["id"], since, stop["latitude"] - box, stop["latitude"] + box,
+                 stop["longitude"] - box, stop["longitude"] + box))
+    for row in near:
+        later = rows("""select latitude, longitude, recorded_at from truck_positions
+                        where truck_id = %s and recorded_at > %s order by recorded_at limit 200""", (truck["id"], row["recorded_at"]))
+        for point in later:
+            if miles_between((float(point["latitude"]), float(point["longitude"])), (stop["latitude"], stop["longitude"])) > LEFT_MILES:
+                return point["recorded_at"].isoformat()
+    return None
+
+
 def mark_arrivals(current, truck):
     if not current:
         return current
     loads = loads_of(current)
     now = datetime.now(timezone.utc)
     if truck is not None and truck["latitude"] is not None:
+        for item in loads:
+            if not item.get("bol_at") and not item.get("history_checked_at", "") > (now - timedelta(minutes=30)).isoformat():
+                item["history_checked_at"] = now.isoformat()
+                left = left_pickup(item, truck)
+                if left:
+                    item["bol_at"] = left
+                    item["picked_by"] = "left pickup (Samsara history)"
         here = (float(truck["latitude"]), float(truck["longitude"]))
         loads = [mark_stops(item, here, now) for item in loads]
     started = [i for i, item in enumerate(loads) if item.get("bol_at")]
@@ -475,6 +512,8 @@ class Updater:
         return "load"
 
     def is_driver(self, sender, chat_id):
+        if getattr(sender, "is_self", False):
+            return False
         title = self.titles.get(chat_id, "").lower()
         name = (getattr(sender, "first_name", None) or "").strip().lower()
         return bool(name) and len(name) > 2 and name.split()[0] in title
@@ -487,8 +526,10 @@ class Updater:
         async for message in self.client.iter_messages(chat_id, limit=2000):
             if message.date < since:
                 break
+            if message.id in self.sent or (message.raw_text or "").lower().startswith("status update"):
+                continue
             sender = await message.get_sender()
-            if sender is None or getattr(sender, "bot", False) or message.out:
+            if sender is None or getattr(sender, "bot", False):
                 continue
             media = message.photo or message.document
             if media and self.is_driver(sender, chat_id):
@@ -617,7 +658,9 @@ class Updater:
 
     async def on_message(self, event):
         chat_id = event.chat_id
-        if chat_id not in self.titles or event.out:
+        if chat_id not in self.titles or event.id in self.sent:
+            return
+        if (event.raw_text or "").lower().startswith("status update"):
             return
         sender = await event.get_sender()
         if sender is None or getattr(sender, "bot", False):

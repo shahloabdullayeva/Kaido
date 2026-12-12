@@ -1166,7 +1166,9 @@ Pictures posted in a group are sorted by `AI_PHOTO_MODEL` into load / BOL / othe
 through `trips.parse_load`. Every load is queued (`helper_settings` key `updater:<chat id>`, up to 5, 7 days). A load becomes
 active only once it is picked up: a BOL follows it in the group (a BOL picture, or a photo/file whose caption or file
 name says BOL), a plain message says so ("loaded", "picked up", "PU done", "left shipper", "rolling to ..."; questions and
-"not/yet/still/waiting" are ignored), or Samsara saw the truck within 1.5 mi of the pickup and then 3+ mi away. Proof for a
+"not/yet/still/waiting" are ignored), or Samsara saw the truck within 1.5 mi of the pickup and then 3+ mi away (live, or from `truck_positions` history since
+the load was posted, checked every 30 min). A BOL posted more than 2 h before the pickup appointment is the previous
+load's and is ignored. Leo's own load posts (Ditat screenshots) are read; his "Status update" messages are not. Proof for a
 later load closes the earlier ones. No updates before pickup, so never "on the way to pickup". A delivery
 counts as done when the truck was within 1.5 mi (checked every 5 min), 12 h after its appointment, or when the truck is
 50+ mi closer to the next stop. ETA is the OSRM truck drive time plus a 30 min break and a 10 h rest for every 11 h of driving, checked
