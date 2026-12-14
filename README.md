@@ -1172,12 +1172,12 @@ load's and is ignored. Leo's own load posts (Ditat screenshots) are read; his "S
 later load closes the earlier ones. No updates before pickup, so never "on the way to pickup". A delivery
 counts as done when the truck was within 1.5 mi (checked every 5 min), 12 h after its appointment, or when the truck is
 50+ mi closer to the next stop. ETA is the OSRM truck drive time plus a 30 min break and a 10 h rest for every 11 h of driving, checked
-against the delivery appointment. Stale Samsara (2 h+), not picked up or no load: nothing posted, and the
-reason ("Not sent: ...") goes to Leo's Saved Messages (`UPDATER_NOTIFY`, default `me`); a post is confirmed with
-"Done. Sent to ...". `list` shows each group's open loads and last send, `help` the commands. Loads and pickups are still
-tracked all the time (every 5 min, from new group messages; a group with no open load is searched back (newest first, up to 14 days and 40
-AI reads) to its last load in the background and again before a `send`, at most hourly; the driver's own photos are skipped
-until the load is found, then the messages after it are read until the pickup proof). PDF rate cons are read too. Commands work as soon as it starts; a command sent while it
+against the delivery appointment. Group messages are only read when Leo asks, to keep AI cost down: `send 109` first writes "Checking #109 ..." in his Saved
+Messages, reads the group's messages since the last check (or, with no open load, searches back newest first up to 60 days
+and 20 pictures for the last load, skipping the driver's own photos until a load is found, then reading forward to the pickup
+proof), then posts and edits that note to "Done. Sent to ..." or "Not sent: <reason>" (stale Samsara 2 h+, not picked up, no
+load). Only the Samsara pickup/arrival check runs on its own (every 5 min, no AI). `list` shows each group's open loads and last
+send, `help` the commands. PDF rate cons are read too. Commands work as soon as it starts; a command sent while it
 was down is answered on start if under 15 min old (`updater-flag:last-command` holds the last one handled). Word order is
 free (`1300 send`).
 Log: `logs/updater.log`.

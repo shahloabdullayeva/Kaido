@@ -424,6 +424,7 @@ class Updater:
     async def say(self, text):
         message = await self.client.send_message("me", text)
         self.sent.add(message.id)
+        return message
 
     async def tell(self, chat_id, text):
         log.info("%s: %s", chat_id, text)
@@ -442,26 +443,24 @@ class Updater:
             current["posted_at"] = datetime.now(timezone.utc).isoformat()
             keep(chat_id, current)
 
-    async def post(self, chat_id, reply_to=None, asked=False):
+    async def post(self, chat_id, reply_to=None):
         lock = self.locks.setdefault(chat_id, asyncio.Lock())
         async with lock:
             try:
                 text, problem = await asyncio.to_thread(status, chat_id)
             except Exception:
                 log.exception("status for %s failed", chat_id)
-                return False
+                return "something went wrong, try again"
             if problem:
                 log.info("%s skipped: %s", chat_id, problem)
-                if asked:
-                    await self.tell(chat_id, f"Not sent: {problem}")
-                return False
+                return problem
             async with self.client.action(chat_id, "typing"):
                 await asyncio.sleep(min(8, 2 + len(text) / 25) + random.uniform(0, 2))
             message = await self.client.send_message(chat_id, text, reply_to=reply_to)
             self.sent.add(message.id)
             await asyncio.to_thread(self.mark_posted, chat_id)
             log.info("posted update in %s", chat_id)
-            return True
+            return None
 
     async def learn(self, message, chat_id, quiet=False):
         text = message.raw_text or ""
@@ -568,27 +567,42 @@ class Updater:
         async for dialog in self.client.iter_dialogs():
             if dialog.is_group and dialog.id in chats:
                 mine[dialog.id] = dialog.name
-        new = [chat_id for chat_id in mine if chat_id not in self.titles]
         self.titles = mine
         self.units = {chat_id: chats[chat_id] for chat_id in mine}
-        asyncio.ensure_future(self.scan(new))
 
-    async def scan(self, chat_ids):
-        for chat_id in chat_ids:
-            current = await asyncio.to_thread(state, chat_id)
-            if loads_of(current):
+    async def catch_new(self, chat_id, after):
+        reads = 0
+        async for message in self.client.iter_messages(chat_id, min_id=after, reverse=True, limit=500):
+            if message.id in self.sent or (message.raw_text or "").lower().startswith("status update"):
                 continue
-            last = (current or {}).get("scanned_at")
-            if last and datetime.now(timezone.utc) - datetime.fromisoformat(last) < timedelta(hours=1):
+            sender = await message.get_sender()
+            if sender is None or getattr(sender, "bot", False):
                 continue
-            try:
+            if message.photo or message.document:
+                reads += 1
+                if reads > SCAN_READS:
+                    break
+            await self.learn(message, chat_id, quiet=True)
+
+    async def scan(self, chat_id):
+        current = await asyncio.to_thread(state, chat_id)
+        latest = [m async for m in self.client.iter_messages(chat_id, limit=1)]
+        after = (current or {}).get("seen_id") or max(
+            [item.get("message_id") or 0 for item in loads_of(current)] + [0])
+        try:
+            if loads_of(current) and after:
+                await self.catch_new(chat_id, after)
+            if not loads_of(await asyncio.to_thread(state, chat_id)):
                 await self.backfill(chat_id)
-            except Exception:
-                log.exception("backfill %s failed", chat_id)
-                continue
-            current = await asyncio.to_thread(state, chat_id) or {"loads": []}
-            current["scanned_at"] = datetime.now(timezone.utc).isoformat()
-            await asyncio.to_thread(keep, chat_id, current)
+        except Exception:
+            log.exception("scan %s failed", chat_id)
+        current = await asyncio.to_thread(state, chat_id) or {"loads": []}
+        if latest:
+            current["seen_id"] = latest[0].id
+        current["scanned_at"] = datetime.now(timezone.utc).isoformat()
+        await asyncio.to_thread(keep, chat_id, current)
+        truck = await asyncio.to_thread(truck_of, chat_id)
+        await asyncio.to_thread(keep, chat_id, mark_arrivals(current, truck))
 
     async def catch_up(self):
         from .db import one
@@ -652,20 +666,15 @@ class Updater:
                 else:
                     targets.append(chat_id)
         for chat_id in targets:
-            await self.scan([chat_id])
-            if await self.post(chat_id, asked=True):
-                await self.say(f"Done. Sent to {self.titles[chat_id]}")
-
-    async def on_message(self, event):
-        chat_id = event.chat_id
-        if chat_id not in self.titles or event.id in self.sent:
-            return
-        if (event.raw_text or "").lower().startswith("status update"):
-            return
-        sender = await event.get_sender()
-        if sender is None or getattr(sender, "bot", False):
-            return
-        await self.learn(event.message, chat_id)
+            title = self.titles[chat_id]
+            note = await self.say(f"Checking {title}...")
+            await self.scan(chat_id)
+            problem = await self.post(chat_id)
+            text = f"Done. Sent to {title}" if problem is None else f"{title}\nNot sent: {problem}"
+            try:
+                await note.edit(text)
+            except Exception:
+                await self.say(text)
 
     async def watch(self):
         checks = 0
@@ -710,7 +719,6 @@ def run():
         updater.fixed = None if chats == "auto" else chats
         await client.start()
         updater.me = await client.get_me()
-        client.add_event_handler(updater.on_message, events.NewMessage())
         client.add_event_handler(updater.on_command, events.NewMessage(chats=[updater.me.id], outgoing=True))
         await updater.refresh()
         await updater.catch_up()
