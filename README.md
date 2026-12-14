@@ -1162,7 +1162,7 @@ most of these groups are not linked to Kaido trucks). Nothing is posted on its o
     ETA: 12/13 12:16 PM PST, on time        (no appointment: just the time; late: "We might be a bit late, ETA: ...")
     Current location: <Samsara location>
 
-Pictures posted in a group are sorted by `AI_PHOTO_MODEL` into load / BOL / other (`read_picture`); text load posts go
+Pictures posted in a group are sorted by `UPDATER_PHOTO_MODEL` (Haiku 5.5 by default, to keep cost down) into load / BOL / other (`read_picture`); a group with no known load is scanned back up to 60 days and 20 pictures; text load posts go
 through `trips.parse_load`. Every load is queued (`helper_settings` key `updater:<chat id>`, up to 5, 7 days). A load becomes
 active only once it is picked up: a BOL follows it in the group (a BOL picture, or a photo/file whose caption or file
 name says BOL), a plain message says so ("loaded", "picked up", "PU done", "left shipper", "rolling to ..."; questions and

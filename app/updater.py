@@ -17,7 +17,7 @@ ARRIVED_MILES = 1.5
 STALE_HOURS = 2
 MAX_LOADS = 5
 SCAN_DAYS = 60
-SCAN_READS = 60
+SCAN_READS = 20
 LOAD_DAYS = 7
 
 
@@ -157,11 +157,11 @@ def read_picture(data, media_type="image/jpeg"):
         stops: list[Stop]
 
     response = anthropic.Anthropic(api_key=config.ANTHROPIC_API_KEY).messages.parse(
-        model=config.AI_PHOTO_MODEL, max_tokens=1500, system=PICTURE_SYSTEM, output_config={"effort": "low"},
+        model=config.UPDATER_PHOTO_MODEL, max_tokens=1500, system=PICTURE_SYSTEM, output_config={"effort": "low"},
         messages=[{"role": "user", "content": [block, {"type": "text", "text": "What is this picture?"}]}],
         output_format=Picture,
     )
-    advisor._remember(response.usage, config.AI_PHOTO_MODEL)
+    advisor._remember(response.usage, config.UPDATER_PHOTO_MODEL)
     parsed = response.parsed_output
     if not parsed or parsed.kind == "other":
         return None, None
