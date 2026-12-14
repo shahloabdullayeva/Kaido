@@ -1175,7 +1175,7 @@ counts as done when the truck was within 1.5 mi (checked every 5 min), 12 h afte
 against the delivery appointment. Group messages are only read when Leo asks, to keep AI cost down: `send 109` first writes "Checking #109 ..." in his Saved
 Messages, reads the group's messages since the last check (or, with no open load, searches back newest first up to 60 days
 and 20 pictures for the last load, skipping the driver's own photos until a load is found, then reading forward to the pickup
-proof), then posts and edits that note to "Done. Sent to ..." or "Not sent: <reason>" (stale Samsara 2 h+, not picked up, no
+proof), then posts and edits that note to "Sent to ..." or "Not sent: <reason>" (stale Samsara 2 h+, not picked up, no
 load). Only the Samsara pickup/arrival check runs on its own (every 5 min, no AI). `list` shows each group's open loads and last
 send, `help` the commands. PDF rate cons are read too. Commands work as soon as it starts; a command sent while it
 was down is answered on start if under 15 min old (`updater-flag:last-command` holds the last one handled). Word order is

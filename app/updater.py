@@ -670,7 +670,7 @@ class Updater:
             note = await self.say(f"Checking {title}...")
             await self.scan(chat_id)
             problem = await self.post(chat_id)
-            text = f"Done. Sent to {title}" if problem is None else f"{title}\nNot sent: {problem}"
+            text = f"Sent to {title}" if problem is None else f"{title}\nNot sent: {problem}"
             try:
                 await note.edit(text)
             except Exception:
