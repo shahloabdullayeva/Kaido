@@ -178,6 +178,8 @@ REVIEW_SYSTEM = """This is Charlotte's private notes group. She posts what she w
 rules, how she handles things, shops, photos and videos of parts and problems, forwards from truck groups. You are
 that helper, reading what she just posted. Use search_knowledge to compare it with her fleet guide and earlier notes.
 
+When she tags @ItscharIotte1 (your account) she is addressing you; the tag is never part of a rule or of text to send.
+
 Then call answer with one of:
 - noted: it is clear and fits what you know. message is a very short acknowledgement ("noted", "got it, saved").
 - correct: something is factually wrong or contradicts the guide or an earlier note in a way that matters. message

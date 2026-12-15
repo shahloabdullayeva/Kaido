@@ -1124,7 +1124,7 @@ forward, photo, video (frames + transcript), voice note, PDF or text file become
 are kept in `uploads/helper/` and described once by `HELPER_NOTE_MODEL` (claude-sonnet-5-5) so they can be found.
 Edits update the note, deletes remove it, and history is read on start. After she posts (12 s quiet), it checks the batch against the
 guide and earlier notes and answers once in the group: "noted", a correction asking her to confirm, or one
-clarifying question; nothing for plain answers, but a question or check-in from her ("are you working?") always gets a reply. Her replies are saved too, tied to the note they answer. History
+clarifying question; nothing for plain answers, but a question or check-in from her ("are you working?") always gets a reply. Her @ItscharIotte1 tag there only addresses the helper. Her replies are saved too, tied to the note they answer. History
 read on start is learned silently. She can also give orders there: `send_to_group` (only `HELPER_GROUPS`, in her style) and
 Told what she did for a truck ("called roadside, 1h"), it tells that truck group in her voice and rewrites the note (`update_note`). `set_reminder` (`helper_reminders`, posted back in the notes group, checked every 20 s). `set_pace` turns whatever she writes ("asap", "reply in 40 sec", "like a human") into a wait range, typing speed and typing cap, stored as JSON in `helper_settings.pace`. Instruction messages are
 removed from the notes. Standing rules she writes there ("you don't have to answer every message") become `kind = 'rule'` notes that go into every truck-group prompt, above the style notes. Messages the helper itself sends never count as her typing, so they do not pause it.
