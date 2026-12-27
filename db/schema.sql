@@ -935,7 +935,8 @@ alter table trucks add column if not exists heading int;
 alter table trucks add column if not exists speed_mph numeric(5,1);
 
 alter table companies add column if not exists fuel_assistant_enabled boolean not null default false;
-alter table companies add column if not exists fuel_alert_percent int not null default 35;
+alter table companies add column if not exists fuel_alert_percent int not null default 40;
+alter table companies alter column fuel_alert_percent set default 40;
 alter table companies add column if not exists fuel_search_miles int not null default 150;
 alter table companies add column if not exists fuel_reserve_percent int not null default 10;
 alter table companies add column if not exists fuel_report_weekday int not null default 1;

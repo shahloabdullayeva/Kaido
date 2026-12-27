@@ -41,7 +41,8 @@ ROAD_SIDE_MILES = 6
 ROAD_SIDE_SHARE = 0.3
 RECENT_MINUTES = 25
 MIN_RADIUS = 50
-MIN_STOP_MILES = 50
+MIN_STOP_MILES = 30
+COLD_C = -15
 CONFIRM_MINUTES = 20
 CONFIRM_SPAN_MINUTES = 10
 CONFIRM_READINGS = 3
@@ -55,7 +56,7 @@ SKIP_REASONS = [
     ("later", "Remind me later"),
 ]
 SKIP_TEXT = dict(SKIP_REASONS)
-PERCENTS = [20, 25, 30, 35, 40, 50]
+PERCENTS = [40, 45, 50, 55, 60]
 PREF_BRANDS = ["Pilot", "Flying J", "Love's", "One9"]
 GENERIC_NAMES = {"gas pumps", "fuel station", "gas station", "fuel", "diesel", "truck lanes", "diesel lanes",
                  "truck fuel", "fuel pumps", "truck stop", "travel center"}
@@ -269,6 +270,8 @@ def suggestions(truck, prefs=None, limit=KEPT, automatic=False):
             continue
         if station["source"] == "transaction" and (station["located_by"] or "").startswith("osm:"):
             continue
+        if station["located_by"] == "city":
+            continue
         if automatic and (not moving or station["miles"] * fuel.ROAD_FACTOR < MIN_STOP_MILES):
             continue
         ahead = True
@@ -414,8 +417,19 @@ def card(truck, offer, options, index=0, before=None):
     extra = info_line(option)
     if extra:
         lines.append(escape(extra))
+    cold = cold_line(option)
+    if cold:
+        lines.append(cold)
     lines.append(f"<a href=\"{fuel.maps_link(option)}\">Map</a>")
     return "\n".join(lines)
+
+
+def cold_line(option):
+    from . import weather
+    low = weather.low_f(option.get("latitude"), option.get("longitude"))
+    if low is None or weather.to_c(low) > COLD_C:
+        return ""
+    return f"Cold: low {weather.to_c(low):.0f}°C ({low:.0f}°F). Add diesel treat (anti-gel) when you fuel."
 
 
 def keyboard(offer_id, options, index=0):
@@ -518,7 +532,7 @@ def confirmed_low(truck, threshold):
 def should_offer(truck, prefs):
     if truck["fuel_percent"] is None:
         return False
-    threshold = prefs.get("alert_percent") or truck["fuel_alert_percent"] or 35
+    threshold = max(40, prefs.get("alert_percent") or truck["fuel_alert_percent"] or 40)
     pct = float(truck["fuel_percent"])
     if pct > threshold or not confirmed_low(truck, threshold):
         return False

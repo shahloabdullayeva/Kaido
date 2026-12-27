@@ -196,3 +196,42 @@ def shapes(bounds=None):
                                    "until": (row["ends"] or row["expires"]).isoformat() if (row["ends"] or row["expires"]) else None,
                                    "severe": row["event"] in SEVERE}})
     return {"type": "FeatureCollection", "features": out}
+
+
+COLD_HOURS = 36
+_points = {}
+_lows = {}
+
+
+def _get(url):
+    response = requests.get(url, headers={"User-Agent": HEADERS["User-Agent"], "Accept": "application/geo+json"}, timeout=10)
+    response.raise_for_status()
+    return response.json()
+
+
+def low_f(latitude, longitude):
+    if latitude is None or longitude is None:
+        return None
+    cell = (round(float(latitude), 1), round(float(longitude), 1))
+    cached = _lows.get(cell)
+    if cached and time.time() - cached[0] < 7200:
+        return cached[1]
+    low = None
+    try:
+        hourly = _points.get(cell)
+        if not hourly:
+            hourly = _get(f"https://api.weather.gov/points/{cell[0]},{cell[1]}")["properties"]["forecastHourly"]
+            _points[cell] = hourly
+        periods = _get(hourly)["properties"]["periods"][:COLD_HOURS]
+        temps = [p["temperature"] if p.get("temperatureUnit") != "C" else p["temperature"] * 9 / 5 + 32
+                 for p in periods if p.get("temperature") is not None]
+        low = min(temps) if temps else None
+    except (requests.RequestException, KeyError, TypeError, ValueError) as err:
+        log.info("forecast for %s failed: %s", cell, err)
+        return None
+    _lows[cell] = (time.time(), low)
+    return low
+
+
+def to_c(fahrenheit):
+    return (fahrenheit - 32) * 5 / 9

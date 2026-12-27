@@ -548,6 +548,10 @@ rounded square with a white K (`static/favicon.svg`, `static/favicon.png` for `/
 
 ## Fuel
 
+Winter rules (27 Dec 2026): automatic stops are 30+ mi out, the low-fuel alert never goes below 40% tank, cards add
+`Cold: low ...°C (...°F). Add diesel treat (anti-gel) when you fuel.` when the NWS forecast low at the stop within 36 h is
+-15°C or colder (`COLD_C` in app/fuel_bot.py, `weather.low_f`), and stations located only by city centre are skipped.
+
 Everything fuel lives in three modules: `app/fuel.py` (stations, prices, MPG, missed
 savings), `app/fuel_bot.py` (the driver-chat cards and buttons) and `app/fuel_report.py`
 (the weekly picture reports). No AI is used anywhere in it, so it costs nothing to run.

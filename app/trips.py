@@ -979,7 +979,7 @@ def follow():
         state = live_state(trip)
         stops = trip["plan"]["fuel_stops"]
         percent = float(truck["fuel_percent"]) if truck.get("fuel_percent") is not None else None
-        alert = float(truck["fuel_alert_percent"] or 35)
+        alert = float(max(40, truck["fuel_alert_percent"] or 40))
         if state["current"] >= len(stops):
             if percent is not None and percent <= alert:
                 if replan(trip, truck, mile) and send_next(trip, truck, mile, "Tank getting low."):
