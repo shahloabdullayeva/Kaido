@@ -103,8 +103,11 @@ def cmd_reset_password(args):
     execute("delete from throttle where key = %s", (f"login:email:{user['email'].lower()}",))
     sent = send(user["telegram_chat_id"], "\n".join([
         "<b>Kaido password reset</b>",
+        f"Email: <code>{user['email']}</code>",
         f"Temporary password: <code>{password}</code>",
-        "Sign in, change it on the Account page, then delete this message.",
+        f"Sign in: {config.APP_URL}/login",
+        f"Then set your own password: {config.APP_URL}/account",
+        "Delete this message after.",
     ]))
     if sent["ok"]:
         print(f"New password for {user['email']} sent to their Telegram. Every session was signed out.")
