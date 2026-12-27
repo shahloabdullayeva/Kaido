@@ -267,6 +267,7 @@ def status(unit, companies):
         state = "Stopped"
     lines = [f"Unit {unit}: {state}"]
     place = ((point.get("reverseGeo") or {}).get("formattedLocation") or "").strip()
+    lines.append("")
     if place:
         lines.append(place)
     if speed < 3:
@@ -279,12 +280,12 @@ def status(unit, companies):
                          f"Sitting here {duration((datetime.now(timezone.utc) - since).total_seconds())}")
     meters = value(extra.get("obdOdometerMeters")) or value(extra.get("gpsOdometerMeters"))
     if meters:
-        lines.append(f"Odometer {meters_to_miles(meters):,} mi")
-    lines.append(stamp(moment, company))
+        lines += ["", f"Odometer {meters_to_miles(meters):,} mi"]
+    lines += ["", stamp(moment, company)]
     if (datetime.now(timezone.utc) - moment).total_seconds() > FRESH_HOURS * 3600:
         lines.append(f"No data for {ago(moment).replace(' ago', '')}")
     if point.get("latitude") is not None:
-        lines.append(f"https://maps.google.com/?q={point['latitude']},{point['longitude']}")
+        lines += ["", f"https://maps.google.com/?q={point['latitude']},{point['longitude']}"]
     return "\n".join(lines)
 
 
