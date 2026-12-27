@@ -1,4 +1,5 @@
 import logging
+import os
 import re
 import time
 from datetime import datetime, timezone
@@ -23,6 +24,7 @@ COMPASS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
 NO_ACCESS = "You don't have access to this bot. Ask the office to add your Telegram username in Kaido."
 
 _vehicles = {}
+INSTANCE = "unit_bot"
 
 
 class Down(Exception):
@@ -501,14 +503,15 @@ def reminder(message, user):
         reply(message, "Add what and when, like: /reminder replace radiator on 4207 remind in 2h")
         return
     due = datetime.now(timezone.utc) + delta
-    insert("insert into bot_reminders (user_id, chat_id, note, remind_at) values (%s, %s, %s, %s) returning id",
-           (user["id"], message["chat"]["id"], note[:1000], due))
+    insert("insert into bot_reminders (user_id, chat_id, note, remind_at, bot) values (%s, %s, %s, %s, %s) returning id",
+           (user["id"], message["chat"]["id"], note[:1000], due, INSTANCE))
     companies = companies_for(user)
     reply(message, f"Reminder set for {stamp(due, companies[0]) if companies else due.strftime('%b %d %H:%M UTC')}:\n{note}")
 
 
 def send_reminders():
-    for row in rows("select * from bot_reminders where sent_at is null and remind_at <= now() order by remind_at limit 20"):
+    for row in rows("""select * from bot_reminders where sent_at is null and remind_at <= now() and bot = %s
+                       order by remind_at limit 20""", (INSTANCE,)):
         execute("update bot_reminders set sent_at = now() where id = %s and sent_at is null", (row["id"],))
         try:
             call("sendMessage", {"chat_id": row["chat_id"], "text": f"Reminder: {row['note']}"})
@@ -583,11 +586,22 @@ def handle(message):
         reply(message, "\n".join(check(unit, companies) for unit in units))
 
 
-def run():
+def use(prefix):
+    global INSTANCE
+    INSTANCE = prefix.lower()
+    config.UNIT_BOT_TOKEN = os.environ.get(f"{prefix}_TOKEN", "")
+    config.UNIT_BOT_USERNAME = os.environ.get(f"{prefix}_USERNAME", "").lstrip("@")
+    raw = os.environ.get(f"{prefix}_COMPANIES", "")
+    config.UNIT_BOT_COMPANIES = {int(x) for x in raw.replace(" ", "").split(",") if x}
+
+
+def run(prefix="UNIT_BOT"):
+    use(prefix)
     if not enabled():
-        print("UNIT_BOT_TOKEN is not set in .env")
+        print(f"{prefix}_TOKEN is not set in .env")
         return 1
-    handler = logging.FileHandler(ROOT / "logs" / "unit-bot.log", encoding="utf-8")
+    name = "unit-bot" if prefix == "UNIT_BOT" else prefix.lower().replace("_", "-")
+    handler = logging.FileHandler(ROOT / "logs" / f"{name}.log", encoding="utf-8")
     handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
     log.addHandler(handler)
     log.setLevel(logging.INFO)

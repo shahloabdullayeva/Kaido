@@ -1996,3 +1996,4 @@ create table if not exists bot_reminders (
   created_at timestamptz not null default now()
 );
 create index if not exists bot_reminders_due_idx on bot_reminders (remind_at) where sent_at is null;
+alter table bot_reminders add column if not exists bot text not null default 'unit_bot';

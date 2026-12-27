@@ -188,7 +188,7 @@ def cmd_helper_prepare(args):
 
 def cmd_unit_bot(args):
     from app import unit_bot
-    return unit_bot.run()
+    return unit_bot.run(args.prefix)
 
 
 def cmd_updater(args):
@@ -1043,7 +1043,9 @@ def main():
     hlogin.add_argument("--code")
     hlogin.add_argument("--password")
     hlogin.set_defaults(func=cmd_helper_login)
-    sub.add_parser("unit-bot", help="run the unit bot: tag it with a unit to see if it is connected to Samsara").set_defaults(func=cmd_unit_bot)
+    ubot = sub.add_parser("unit-bot", help="run the unit bot: tag it with a unit to see if it is connected to Samsara")
+    ubot.add_argument("--prefix", default="UNIT_BOT", help="env prefix: <PREFIX>_TOKEN, _USERNAME, _COMPANIES")
+    ubot.set_defaults(func=cmd_unit_bot)
     sub.add_parser("updater", help="post load status updates from the updater Telegram account").set_defaults(func=cmd_updater)
     ulogin = sub.add_parser("updater-login", help="log the updater account into Telegram: QR code, or --phone then --code")
     ulogin.add_argument("--phone")

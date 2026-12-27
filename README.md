@@ -1238,3 +1238,7 @@ Setup:
 3. `systemctl enable --now kaido-unit-bot` (deploy/kaido-unit-bot.service).
 
 Log: `logs/unit-bot.log`.
+
+More than one bot: each runs as its own service with `manage.py unit-bot --prefix <PREFIX>`, reading `<PREFIX>_TOKEN`,
+`<PREFIX>_USERNAME`, `<PREFIX>_COMPANIES` from `.env`. @kaidnigsambot is `NIGSAM_BOT` (company 7, Nigsam INC),
+service `kaido-nigsam-bot`, log `logs/nigsam-bot.log`. Reminders are kept per bot (`bot_reminders.bot`).
