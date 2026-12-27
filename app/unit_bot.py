@@ -20,7 +20,7 @@ SAME_SPOT_MILES = 0.3
 COMPASS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
 
 NO_ACCESS = "You don't have access to this bot. Ask the office to add your Telegram username in Kaido."
-HOW = "Tag me with a unit: @{bot} 4207\nIn a truck group: @{bot} status, @{bot} alerts"
+HOW = "Tag me with a unit: @{bot} 4207\nIn a truck group: @{bot} status, @{bot} alerts, @{bot} alerts full"
 
 _vehicles = {}
 
@@ -364,13 +364,52 @@ def fault_lines(index, fault, make):
     return lines
 
 
-def alerts(unit, companies):
+FULL = ["engineLoadPercent", "engineRpm", "ambientAirTemperatureMilliC", "barometricPressurePa",
+        "intakeManifoldTemperatureMilliC", "ecuSpeedMph", "obdEngineSeconds", "obdOdometerMeters", "gpsOdometerMeters",
+        "fuelConsumedMilliliters", "idlingDurationMilliseconds", "seatbeltDriver", "engineImmobilizer", "tirePressure"]
+
+
+def full_lines(data, company):
+    def c_to_f(v):
+        return v / 1000 * 9 / 5 + 32
+    shows = (
+        ("engineLoadPercent", lambda v: f"Engine load {v:.0f}%"),
+        ("engineRpm", lambda v: f"RPM {v:,.0f}"),
+        ("ambientAirTemperatureMilliC", lambda v: f"Outside air {c_to_f(v):.0f}°F"),
+        ("intakeManifoldTemperatureMillic", lambda v: f"Intake manifold {c_to_f(v):.0f}°F"),
+        ("intakeManifoldTemperatureMilliC", lambda v: f"Intake manifold {c_to_f(v):.0f}°F"),
+        ("barometricPressurePa", lambda v: f"Barometric pressure {v / 6894.76:.1f} psi"),
+        ("ecuSpeedMph", lambda v: f"ECU speed {v:.0f} mph"),
+        ("obdEngineSeconds", lambda v: f"Engine hours {v / 3600:,.0f} h"),
+        ("obdOdometerMeters", lambda v: f"Odometer {meters_to_miles(v):,} mi"),
+        ("gpsOdometerMeters", lambda v: f"GPS odometer {meters_to_miles(v):,} mi"),
+        ("fuelConsumedMilliliters", lambda v: f"Fuel used (lifetime) {v / 3785.41:,.0f} gal"),
+        ("idlingDurationMilliseconds", lambda v: f"Idle time (total) {duration(v / 1000)}"),
+        ("seatbeltDriver", lambda v: f"Driver seatbelt {str(v).lower()}"),
+        ("engineImmobilizer", lambda v: f"Immobilizer {v}"),
+    )
+    out = []
+    for key, show in shows:
+        stat = data.get(key)
+        if value(stat) is None or (key.startswith("intakeManifold") and value(stat) == 0):
+            continue
+        out.append(f"{show(value(stat))} ({reading_time(stat, company)})")
+    tires = data.get("tirePressure") or {}
+    if isinstance(tires, dict) and tires.get("time"):
+        named = [f"{k.replace('PressureKPa', '')} {v * 0.145038:.0f} psi" for k, v in tires.items()
+                 if k.endswith("KPa") and isinstance(v, (int, float))]
+        if named:
+            out.append("Tires " + ", ".join(named) + f" ({reading_time(tires, company)})")
+    return out
+
+
+def alerts(unit, companies, full=False):
     found = find(unit, companies)
     if isinstance(found, str):
         return found
     client, company, vehicle, point, moment = found
     try:
-        data = stats(client, str(vehicle["id"]), SENSORS)
+        data = stats(client, str(vehicle["id"]), SENSORS + (FULL if full else []))
     except SamsaraError:
         return f"Unit {unit}: Samsara did not answer, try again in a minute."
     codes = data.get("faultCodes") or {}
@@ -391,14 +430,20 @@ def alerts(unit, companies):
         lines.append(f"Codes read: {reading_time(codes, company)}")
     if lamp:
         lines.append(f"Lights on: {lamp.replace('+', ', ')}")
-    for number, fault in enumerate(faults[:8], 1):
+    shown = len(faults) if full else 8
+    for number, fault in enumerate(faults[:shown], 1):
         lines += [""] + fault_lines(number, fault, make)
-    if len(faults) > 8:
-        lines += ["", f"and {len(faults) - 8} more"]
+    if len(faults) > shown:
+        lines += ["", f"and {len(faults) - shown} more"]
     readings = sensor_lines(data, company)
     if readings:
         lines.append("")
         lines += readings
+    if full:
+        more = full_lines(data, company)
+        if more:
+            lines.append("")
+            lines += more
     return "\n".join(lines)
 
 
@@ -431,7 +476,7 @@ def command(text):
     if any(w in ("status", "where", "location") for w in words):
         return "status"
     if any(w in ("alerts", "alert", "codes", "code", "faults", "fault", "sensors") for w in words):
-        return "alerts"
+        return "full" if any(w in ("full", "all", "everything") for w in words) else "alerts"
     return "check"
 
 
@@ -451,7 +496,7 @@ def handle(message):
         return
     mode = command(text)
     private = message["chat"].get("type") == "private"
-    if mode in ("status", "alerts") and not private:
+    if mode in ("status", "alerts", "full") and not private:
         unit = group_unit(message["chat"], companies)
         if not unit:
             reply(message, "This group is not linked to a truck.")
@@ -467,6 +512,8 @@ def handle(message):
         reply(message, "\n\n".join(status(unit, companies) for unit in units))
     elif mode == "alerts":
         reply(message, "\n\n".join(alerts(unit, companies) for unit in units))
+    elif mode == "full":
+        reply(message, "\n\n".join(alerts(unit, companies, full=True) for unit in units))
     else:
         reply(message, "\n".join(check(unit, companies) for unit in units))
 

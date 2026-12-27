@@ -1207,6 +1207,9 @@ after them in a group is ignored. In a private chat they need the unit.
 
 - `@<unit bot> status` (or `/status`): moving with speed and direction, stopped with engine running, or parked
   with engine off; address, how long it has been sitting there (from Samsara GPS history, up to 7 days), odometer, the exact time of the reading in the company time zone, and a map link.
+- `@<unit bot> alerts full`: everything in alerts, all codes (no cap of 8), plus engine load, RPM, outside air, intake
+  manifold, barometric pressure, ECU speed, engine hours, odometer, lifetime fuel used, total idle time, seatbelt, tires
+  when a truck has TPMS. Samsara's API has no DPF soot level (probed 27 Dec 2026); soot shows only as fault codes.
 - `@<unit bot> alerts` (or `/alerts`, `codes`, `faults`): warning lights, fault codes (J1939 SPN/FMI and OBD-II)
   and the last sensor readings: coolant °F, oil psi, battery V, DEF %, fuel %. It also shows the truck's year, make and
   model, engine on/idling/off, each code's module (J1939 source address name and number), occurrence count, and marks

@@ -405,3 +405,4 @@ rather than an empty map.
 - 27 Dec 2026 (her ask: "should be just status not with the unit ... shows other drivers info to other driver"): in groups status/alerts answer only for the group's own truck (linked truck, else number in the group title); units typed after them are ignored.
 - 27 Dec 2026: status adds "Sitting here X" when the truck is not moving (GPS history, 0.3 mi radius, looks back up to 7 days).
 - 27 Dec 2026: alerts reply adds year/make/model, engine state, module and source address per code, manufacturer-specific flag, a time per reading and a warning on readings over 12 h old (her ask).
+- 27 Dec 2026: `alerts full` added (every reading Samsara gives for the truck). DPF soot level is not in the Samsara stats API: none of the soot stat names were accepted.
