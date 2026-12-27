@@ -42,6 +42,11 @@ class Config:
     UNIT_BOT_TOKEN = os.environ.get("UNIT_BOT_TOKEN", "")
     UNIT_BOT_USERNAME = os.environ.get("UNIT_BOT_USERNAME", "").lstrip("@")
     UNIT_BOT_COMPANIES = {int(x) for x in os.environ.get("UNIT_BOT_COMPANIES", "").replace(" ", "").split(",") if x}
+    COMPANY_BOT_TOKENS = {
+        int(company): os.environ.get(key[:-len("_ALERTS")] + "_TOKEN", "")
+        for key, flag in os.environ.items() if key.endswith("_BOT_ALERTS") and flag == "1"
+        for company in os.environ.get(key[:-len("_ALERTS")] + "_COMPANIES", "").replace(" ", "").split(",") if company
+    }
     FUEL_AUTOSEND = os.environ.get("FUEL_AUTOSEND", "") == "1"
     MUTE_NEW_GROUPS = os.environ.get("MUTE_NEW_GROUPS", "") == "1"
     TEST_GROUPS = {int(x) for x in os.environ.get("TEST_GROUPS", "").replace(" ", "").split(",") if x}

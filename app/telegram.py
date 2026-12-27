@@ -14,6 +14,25 @@ class TelegramDown(Exception):
     pass
 
 
+_tokens = {}
+
+
+def token_for(chat_id):
+    if not config.COMPANY_BOT_TOKENS or not chat_id:
+        return config.TELEGRAM_BOT_TOKEN
+    try:
+        key = int(chat_id)
+    except (TypeError, ValueError):
+        return config.TELEGRAM_BOT_TOKEN
+    if key > 0:
+        return config.TELEGRAM_BOT_TOKEN
+    if key not in _tokens:
+        from .db import one
+        row = one("select company_id from alert_groups where chat_id = %s", (key,))
+        _tokens[key] = config.COMPANY_BOT_TOKENS.get(row["company_id"]) if row else None
+    return _tokens[key] or config.TELEGRAM_BOT_TOKEN
+
+
 def enabled():
     return bool(config.TELEGRAM_BOT_TOKEN)
 
@@ -70,7 +89,7 @@ def send(chat_id, text, **extra):
     payload.update(extra)
     try:
         response = requests.post(
-            f"{API}/bot{config.TELEGRAM_BOT_TOKEN}/sendMessage", json=payload, timeout=10
+            f"{API}/bot{token_for(chat_id)}/sendMessage", json=payload, timeout=10
         )
         data = response.json()
         if not data.get("ok"):
@@ -127,7 +146,7 @@ def call(method, payload=None, files=None):
     if method.startswith("send") and FUEL.get():
         introduce((payload or {}).get("chat_id"))
     try:
-        url = f"{API}/bot{config.TELEGRAM_BOT_TOKEN}/{method}"
+        url = f"{API}/bot{token_for((payload or {}).get('chat_id'))}/{method}"
         if files:
             data = {k: (v if isinstance(v, (str, int, float)) else json.dumps(v)) for k, v in (payload or {}).items()}
             response = requests.post(url, data=data, files=files, timeout=120)

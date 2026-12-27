@@ -1,5 +1,7 @@
 import logging
 import os
+import subprocess
+import sys
 import re
 import time
 from datetime import datetime, timezone
@@ -550,11 +552,60 @@ def understood(text, me):
     return "full" if "full" in commands else "alerts"
 
 
+def alerts_companies(user):
+    if os.environ.get(f"{INSTANCE.upper()}_ALERTS") != "1":
+        return []
+    return [c for c in companies_for(user) if one(
+        """select 1 from memberships m join companies c on c.id = m.company_id
+           where m.user_id = %s and m.company_id = %s and (m.role = 'admin' or %s) and c.alerts_group""",
+        (user["id"], c["id"], user.get("platform_role") == "owner"))]
+
+
+def link_alerts(chat, user):
+    from . import alert_group, telegram
+    from .bot_groups import seen
+    companies = alerts_companies(user)
+    if not companies:
+        return False
+    seen(chat)
+    for company in companies:
+        execute("""insert into alert_groups (company_id, chat_id, linked_by) values (%s, %s, %s)
+                   on conflict (company_id) do update set chat_id = excluded.chat_id, linked_by = excluded.linked_by,
+                     linked_at = now(), backfilled_at = null""", (company["id"], chat["id"], user["id"]))
+    telegram._tokens.pop(int(chat["id"]), None)
+    made = alert_group.ensure_topics(chat["id"]) if chat.get("is_forum") else 0
+    names = ", ".join(c["name"] for c in companies)
+    telegram.send(chat["id"], f"Alerts for {names} now come here.")
+    subprocess.Popen([sys.executable, str(ROOT / "manage.py"), "alerts-history", "--chat", str(chat["id"])],
+                     cwd=str(ROOT), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    log.info("linked alerts group %s (%s) for %s, %s topics", chat.get("title"), chat["id"], names, made)
+    return True
+
+
+def membership(update):
+    change = update.get("my_chat_member") or {}
+    chat = change.get("chat") or {}
+    if (change.get("new_chat_member") or {}).get("status") != "administrator" or chat.get("type") != "supergroup":
+        return
+    if one("select 1 from alert_groups where chat_id = %s", (int(chat["id"]),)):
+        return
+    user = sender_user(change.get("from") or {})
+    if user:
+        link_alerts(chat, user)
+
+
 def handle(message):
     me = bot_username()
     if not message.get("from") or message["from"].get("is_bot") or not addressed(message, me):
         return
     text = message.get("text") or message.get("caption") or ""
+    if message["chat"].get("is_forum"):
+        if re.match(r"^/alerts(@\w+)?\s*$", text, re.I) and not one(
+                "select 1 from alert_groups where chat_id = %s", (int(message["chat"]["id"]),)):
+            user = sender_user(message["from"])
+            if user:
+                link_alerts(message["chat"], user)
+        return
     if re.match(r"^/reminder(@\w+)?(\s|$)", text, re.I):
         user = sender_user(message["from"])
         if user and message["chat"].get("type") == "private":
@@ -624,7 +675,7 @@ def run(prefix="UNIT_BOT"):
             log.exception("reminders failed")
         try:
             updates = call("getUpdates", {"timeout": 20, "offset": offset,
-                                          "allowed_updates": ["message"]}, timeout=35) or []
+                                          "allowed_updates": ["message", "my_chat_member"]}, timeout=35) or []
             failures = 0
         except Down as err:
             failures += 1
@@ -634,6 +685,12 @@ def run(prefix="UNIT_BOT"):
             continue
         for update in updates:
             offset = update["update_id"] + 1
+            if update.get("my_chat_member"):
+                try:
+                    membership(update)
+                except Exception:
+                    log.exception("membership update %s failed", update["update_id"])
+                continue
             message = update.get("message")
             if not message:
                 continue

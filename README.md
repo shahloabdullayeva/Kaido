@@ -1242,3 +1242,7 @@ Log: `logs/unit-bot.log`.
 More than one bot: each runs as its own service with `manage.py unit-bot --prefix <PREFIX>`, reading `<PREFIX>_TOKEN`,
 `<PREFIX>_USERNAME`, `<PREFIX>_COMPANIES` from `.env`. @kaidnigsambot is `NIGSAM_BOT` (company 7, Nigsam INC),
 service `kaido-nigsam-bot`, log `logs/nigsam-bot.log`. Reminders are kept per bot (`bot_reminders.bot`).
+With `<PREFIX>_ALERTS=1` the bot also carries that company's alerts group instead of @kaidofleet_bot: make it admin
+(Manage topics) in a topics group, or send `/alerts` there, and it links the group, makes the topics and replays past
+alerts. Every Kaido message to a linked alerts group then goes out with that bot's token (`telegram.token_for`). In a
+topics group the bot answers nothing else; `status`/`alerts` replies are for truck groups only.
