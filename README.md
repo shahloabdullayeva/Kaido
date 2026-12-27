@@ -1195,9 +1195,9 @@ A second Telegram bot, separate from @kaidofleet_bot. Add it to any group and ta
 `@<unit bot> 4207` (or `/check 4207`, or a reply to the bot). In a private chat just send the unit.
 It answers per unit from a live Samsara call:
 
-- `Unit 4207: connected to Samsara.` with how old the last data is and the last location
-- `Unit 003: in Samsara, but no data for 30 h.` when the last GPS is older than 24 h
-- `Unit 99999: not in Samsara.`
+- `Unit 4207: connected` when Samsara has data from the last 2 h
+- `Unit 003: connected but no data for 30 h` when the last data is older than 2 h
+- `Unit 99999: not in Samsara`
 
 Units are matched on the first token with a digit in the Samsara vehicle name, leading zeros ignored (003 = 3).
 Vehicle lists are cached 5 minutes.

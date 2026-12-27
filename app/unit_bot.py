@@ -13,7 +13,7 @@ API = "https://api.telegram.org"
 log = get("unit-bot")
 
 VEHICLE_TTL = 300
-FRESH_HOURS = 24
+FRESH_HOURS = 2
 MAX_UNITS = 10
 
 NO_ACCESS = "You don't have access to this bot. Ask the office to add your Telegram username in Kaido."
@@ -166,18 +166,13 @@ def check(unit, companies):
     if not best:
         if errors and errors == len(companies):
             return f"Unit {unit}: Samsara did not answer, try again in a minute."
-        return f"Unit {unit}: not in Samsara."
+        return f"Unit {unit}: not in Samsara"
     _, vehicle, point, moment = best
     if not moment:
-        return f"Unit {unit}: in Samsara, but no data from the truck."
-    place = ((point.get("reverseGeo") or {}).get("formattedLocation") or "").strip()
+        return f"Unit {unit}: connected but no data"
     if (datetime.now(timezone.utc) - moment).total_seconds() > FRESH_HOURS * 3600:
-        lines = [f"Unit {unit}: in Samsara, but no data for {ago(moment).replace(' ago', '')}."]
-    else:
-        lines = [f"Unit {unit}: connected to Samsara.", f"Last data {ago(moment)}."]
-    if place:
-        lines.append(place)
-    return "\n".join(lines)
+        return f"Unit {unit}: connected but no data for {ago(moment).replace(' ago', '')}"
+    return f"Unit {unit}: connected"
 
 
 def addressed(message, me):
@@ -215,7 +210,7 @@ def handle(message):
         reply(message, "Your company has no Samsara connected in Kaido.")
         return
     log.info("%s asked %s", user["email"], ",".join(units))
-    reply(message, "\n\n".join(check(unit, companies) for unit in units))
+    reply(message, "\n".join(check(unit, companies) for unit in units))
 
 
 def run():
