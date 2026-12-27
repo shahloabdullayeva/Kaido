@@ -595,6 +595,43 @@ def membership(update):
         link_alerts(chat, user)
 
 
+def carries_company():
+    return os.environ.get(f"{INSTANCE.upper()}_ALERTS") == "1"
+
+
+def link_truck(chat, unit, companies):
+    from . import telegram
+    from .bot_groups import owner_title, seen
+    if one("select 1 from trucks where telegram_chat_id = %s", (int(chat["id"]),)):
+        return False
+    target = norm(unit)
+    trucks = [t for t in rows("""select id, unit_number from trucks where company_id = any(%s) and status = 'active'
+                                 order by id""", ([c["id"] for c in companies],))
+              if name_unit(t["unit_number"]) == target or norm(t["unit_number"]) == target]
+    if len(trucks) != 1:
+        return False
+    execute("update trucks set telegram_chat_id = %s, telegram_chat_title = %s, updated_at = now() where id = %s",
+            (int(chat["id"]), chat.get("title"), trucks[0]["id"]))
+    seen(chat)
+    if not owner_title(chat.get("title")):
+        execute("update bot_groups set muted = false where chat_id = %s", (int(chat["id"]),))
+    telegram._tokens.pop(int(chat["id"]), None)
+    log.info("linked group %s (%s) to truck %s", chat.get("title"), chat["id"], trucks[0]["unit_number"])
+    return True
+
+
+def callback(query):
+    from . import fuel_bot, telegram, trips
+    token = telegram.OVERRIDE.set(config.UNIT_BOT_TOKEN)
+    try:
+        if (query.get("data") or "").startswith("t"):
+            trips.handle_callback(query)
+        else:
+            fuel_bot.handle_callback(query)
+    finally:
+        telegram.OVERRIDE.reset(token)
+
+
 def handle(message):
     me = bot_username()
     if not message.get("from") or message["from"].get("is_bot") or not addressed(message, me):
@@ -644,7 +681,10 @@ def handle(message):
     elif mode == "full":
         reply(message, "\n\n".join(alerts(unit, companies, full=True) for unit in units))
     else:
-        reply(message, "\n".join(check(unit, companies) for unit in units))
+        linked = (not private and len(units) == 1 and carries_company()
+                  and link_truck(message["chat"], units[0], companies))
+        text_out = "\n".join(check(unit, companies) for unit in units)
+        reply(message, text_out + ("\nThis group is now linked to this truck." if linked else ""))
 
 
 def use(prefix):
@@ -676,7 +716,7 @@ def run(prefix="UNIT_BOT"):
             log.exception("reminders failed")
         try:
             updates = call("getUpdates", {"timeout": 20, "offset": offset,
-                                          "allowed_updates": ["message", "my_chat_member"]}, timeout=35) or []
+                                          "allowed_updates": ["message", "my_chat_member", "callback_query"]}, timeout=35) or []
             failures = 0
         except Down as err:
             failures += 1
@@ -686,6 +726,12 @@ def run(prefix="UNIT_BOT"):
             continue
         for update in updates:
             offset = update["update_id"] + 1
+            if update.get("callback_query"):
+                try:
+                    callback(update["callback_query"])
+                except Exception:
+                    log.exception("button %s failed", update["update_id"])
+                continue
             if update.get("my_chat_member"):
                 try:
                     membership(update)

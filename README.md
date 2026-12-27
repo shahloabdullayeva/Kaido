@@ -1246,3 +1246,6 @@ With `<PREFIX>_ALERTS=1` the bot also carries that company's alerts group instea
 (Manage topics) in a topics group, or send `/alerts` there, and it links the group, makes the topics and replays past
 alerts. Every Kaido message to a linked alerts group then goes out with that bot's token (`telegram.token_for`). In a
 topics group the bot answers nothing else; `status`/`alerts` replies are for truck groups only.
+Such a bot also links truck groups: a Kaido user tags it with one unit in a group that has no truck yet and the group
+is linked to that truck (unmuted unless the title says O/O). Fuel cards and other truck-group messages for that company
+then go out with that bot's token, and it handles the fuel card buttons itself (`telegram.OVERRIDE`).

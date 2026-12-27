@@ -17,7 +17,12 @@ class TelegramDown(Exception):
 _tokens = {}
 
 
+OVERRIDE = contextvars.ContextVar("bot_token", default=None)
+
+
 def token_for(chat_id):
+    if OVERRIDE.get():
+        return OVERRIDE.get()
     if not config.COMPANY_BOT_TOKENS or not chat_id:
         return config.TELEGRAM_BOT_TOKEN
     try:
@@ -28,7 +33,8 @@ def token_for(chat_id):
         return config.TELEGRAM_BOT_TOKEN
     if key not in _tokens:
         from .db import one
-        row = one("select company_id from alert_groups where chat_id = %s", (key,))
+        row = one("select company_id from alert_groups where chat_id = %s", (key,)) or one(
+            "select company_id from trucks where telegram_chat_id = %s order by id limit 1", (key,))
         _tokens[key] = config.COMPANY_BOT_TOKENS.get(row["company_id"]) if row else None
     return _tokens[key] or config.TELEGRAM_BOT_TOKEN
 
