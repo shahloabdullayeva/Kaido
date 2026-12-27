@@ -188,8 +188,20 @@ def check(unit, companies):
 def stats(client, vehicle_id, types):
     merged = {}
     for start in range(0, len(types), 4):
-        for row in client.paginate("/fleet/vehicles/stats", {"types": ",".join(types[start:start + 4]),
-                                                             "vehicleIds": vehicle_id}):
+        group = types[start:start + 4]
+        try:
+            found = client.paginate("/fleet/vehicles/stats", {"types": ",".join(group), "vehicleIds": vehicle_id})
+        except SamsaraError as err:
+            if "licenses" not in str(err):
+                raise
+            found = []
+            for single in group:
+                try:
+                    found += client.paginate("/fleet/vehicles/stats", {"types": single, "vehicleIds": vehicle_id})
+                except SamsaraError as inner:
+                    if "licenses" not in str(inner):
+                        raise
+        for row in found:
             merged.update(row)
     return merged
 

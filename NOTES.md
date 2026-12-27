@@ -408,3 +408,4 @@ rather than an empty map.
 - 27 Dec 2026: `alerts full` added (every reading Samsara gives for the truck). DPF soot level is not in the Samsara stats API: none of the soot stat names were accepted.
 - 27 Dec 2026: unit bot is silent on a bare tag, unknown words or typos, and in groups for people without access or groups with no truck (her ask). The help text is gone.
 - 27 Dec 2026: `/reminder <what> remind in 2h` in a private chat with the unit bot (her ask); `bot_reminders` table.
+- 27 Dec 2026 (her ask): Nigsam INC added (company 7, 15 trucks, Samsara token from her private repo; the token lacks DVIR scope and the license for engineStates/battery/DEF/RPM, so those stat types are skipped per type instead of failing the sync). Driver parser now drops a leading "<name> INC/LLC" and "tempo"/"not working". LLAP Logistics LLC (company 3) deleted; full backup first: /root/backups/fleet/fleet-pre-llap-removal-20261227.sql.gz.

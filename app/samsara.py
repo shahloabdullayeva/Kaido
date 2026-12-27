@@ -73,12 +73,27 @@ class SamsaraClient:
         merged = {}
         for start in range(0, len(types), chunk):
             group = types[start:start + chunk]
-            for row in self.paginate("/fleet/vehicles/stats", {"types": ",".join(group)}):
+            for row in self.licensed_stats(group):
                 key = str(row.get("id") or "")
                 if not key:
                     continue
                 merged.setdefault(key, {}).update(row)
         return list(merged.values())
+
+    def licensed_stats(self, group, params=None):
+        try:
+            return self.paginate("/fleet/vehicles/stats", dict(params or {}, types=",".join(group)))
+        except SamsaraError as err:
+            if "licenses" not in str(err):
+                raise
+        found = []
+        for single in group:
+            try:
+                found += self.paginate("/fleet/vehicles/stats", dict(params or {}, types=single))
+            except SamsaraError as err:
+                if "licenses" not in str(err):
+                    raise
+        return found
 
     def stats_feed(self, types, after=None):
         params = {"types": ",".join(types)}

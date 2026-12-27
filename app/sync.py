@@ -16,6 +16,7 @@ HEALTH_KEYS = ["engineState", "batteryMilliVolts", "engineCoolantTemperatureMill
 
 UNIT_PATTERN = re.compile(r"#\s*(\d+[A-Za-z]?)")
 NAME_PREFIXES = re.compile(r"^[\s.:#-]*(bmg|llap|unit|truck|who)\b[\s.:#-]*", re.I)
+COMPANY_PREFIX = re.compile(r"^[\s.:#-]*[a-z]+(\s+[a-z]+)?\s+(inc|llc|corp|co)\b\.?", re.I)
 PAY_PATTERN = re.compile(r"\b\d+(\.\d+)?\s*(cpm|c/m|cents?|%)", re.I)
 PAREN_PATTERN = re.compile(r"\([^)]*\)|\[[^\]]*\]")
 SERIAL_PATTERN = re.compile(r"^[A-Z0-9]{3,}(-[A-Z0-9]{2,}){1,}$")
@@ -24,6 +25,7 @@ NOT_NAMES = {
     "inactive", "spare", "shop", "sold", "available", "unassigned", "rental",
     "rented", "empty", "none", "new", "old", "trailer", "truck", "unit", "test",
     "oo", "o", "cd", "c", "d", "team", "solo", "driver",
+    "tempo", "temp", "not working", "broken", "down",
 }
 
 
@@ -48,7 +50,7 @@ def driver_names(vehicle_name):
     text = PAY_PATTERN.sub(" ", text)
     text = UNIT_PATTERN.sub(" ", text)
     for _ in range(3):
-        stripped = NAME_PREFIXES.sub("", text)
+        stripped = COMPANY_PREFIX.sub("", NAME_PREFIXES.sub("", text))
         if stripped == text:
             break
         text = stripped
