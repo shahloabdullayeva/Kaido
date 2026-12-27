@@ -378,7 +378,8 @@ def alerts(unit, companies):
     lines = [f"Unit {unit}: " + (f"{len(faults)} fault code" + ("s" if len(faults) != 1 else "") if faults else "no fault codes")]
     truck = truck_line(vehicle)
     if truck:
-        lines.append(truck)
+        lines += ["", truck]
+    lines.append("")
     engine = data.get("engineState")
     if value(engine):
         lines.append(f"Engine {ENGINE.get(value(engine), value(engine).lower())} ({reading_time(engine, company)})")
@@ -390,9 +391,9 @@ def alerts(unit, companies):
     if lamp:
         lines.append(f"Lights on: {lamp.replace('+', ', ')}")
     for number, fault in enumerate(faults[:8], 1):
-        lines += fault_lines(number, fault, make)
+        lines += [""] + fault_lines(number, fault, make)
     if len(faults) > 8:
-        lines.append(f"and {len(faults) - 8} more")
+        lines += ["", f"and {len(faults) - 8} more"]
     readings = sensor_lines(data, company)
     if readings:
         lines.append("")
