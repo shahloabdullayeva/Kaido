@@ -30,7 +30,13 @@ def token_for(chat_id):
     except (TypeError, ValueError):
         return config.TELEGRAM_BOT_TOKEN
     if key > 0:
-        return config.TELEGRAM_BOT_TOKEN
+        if key not in _tokens:
+            from .db import one
+            from .onboarding import company_bot
+            user = one("select id from users where telegram_chat_id = %s", (key,))
+            bot = company_bot(user["id"]) if user else None
+            _tokens[key] = bot["token"] if bot else None
+        return _tokens[key] or config.TELEGRAM_BOT_TOKEN
     if key not in _tokens:
         from .db import one
         row = one("select company_id from alert_groups where chat_id = %s", (key,)) or one(

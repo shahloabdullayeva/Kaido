@@ -644,6 +644,14 @@ def handle(message):
             if user:
                 link_alerts(message["chat"], user)
         return
+    if message["chat"].get("type") == "private" and re.match(r"^/start\b", text):
+        from . import onboarding, telegram
+        token = telegram.OVERRIDE.set(config.UNIT_BOT_TOKEN)
+        try:
+            onboarding.link_by_username(message["chat"], telegram.send, config.UNIT_BOT_TOKEN if carries_company() else "-")
+        finally:
+            telegram.OVERRIDE.reset(token)
+        return
     if re.match(r"^/reminder(@\w+)?(\s|$)", text, re.I):
         user = sender_user(message["from"])
         if user and message["chat"].get("type") == "private":
