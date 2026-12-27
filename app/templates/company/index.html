@@ -44,7 +44,12 @@
 <section class="panel">
   <div class="panel-head"><h2>Truck Telegram groups</h2></div>
   <div class="pad">
+    {% set company_bot = app_config.COMPANY_BOT_NAMES.get(company.id) %}
+    {% if company_bot %}
+    <p>To connect a truck's group: add <span class="mono">@{{ company_bot }}</span> to it, then tag it with the unit number, like <span class="mono">@{{ company_bot }} 111</span>.</p>
+    {% else %}
     <p>To connect a truck's group: add <span class="mono">@kaidofleet_bot</span> to it, then send the <span class="mono">/truck</span> line shown on that truck's page. The driver then sends <span class="mono">/unit</span> once so reminders tag them.</p>
+    {% endif %}
   </div>
   {% if truck_groups %}
   <div class="table-wrap"><table>

@@ -117,7 +117,7 @@ def usual_brands(truck):
 
 
 def mpg_of(truck):
-    return fuel.truck_mpg(truck["id"]) or float(truck["fuel_default_mpg"] or 6.5)
+    return fuel.truck_mpg(truck["id"]) or float(truck.get("mpg") or truck["fuel_default_mpg"] or 6.5)
 
 
 def range_of(truck, mpg):

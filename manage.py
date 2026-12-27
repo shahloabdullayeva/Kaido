@@ -186,6 +186,17 @@ def cmd_helper_prepare(args):
     print(f"{helper_knowledge.prepare()} pictures rendered")
 
 
+def cmd_ecu_estimates(args):
+    from app import fuel
+    company = one("select * from companies where lower(name) = lower(%s)", (args.company,))
+    if not company:
+        print(f"No company named {args.company}")
+        return 1
+    for r in fuel.ecu_estimates(company["id"], args.days, args.apply):
+        print(f"{r['unit']:>14}  mpg {r['mpg'] or '-':>5}  tank {r['tank'] or '-':>4} (raw {r['tank_raw'] or '-'}, {r['fills']} stretches)")
+    return 0
+
+
 def cmd_unit_bot(args):
     from app import unit_bot
     return unit_bot.run(args.prefix)
@@ -1043,6 +1054,11 @@ def main():
     hlogin.add_argument("--code")
     hlogin.add_argument("--password")
     hlogin.set_defaults(func=cmd_helper_login)
+    ecu = sub.add_parser("ecu-estimates", help="MPG and tank size per truck from Samsara engine data; --apply saves them")
+    ecu.add_argument("--company", required=True)
+    ecu.add_argument("--days", type=int, default=30)
+    ecu.add_argument("--apply", action="store_true")
+    ecu.set_defaults(func=cmd_ecu_estimates)
     ubot = sub.add_parser("unit-bot", help="run the unit bot: tag it with a unit to see if it is connected to Samsara")
     ubot.add_argument("--prefix", default="UNIT_BOT", help="env prefix: <PREFIX>_TOKEN, _USERNAME, _COMPANIES")
     ubot.set_defaults(func=cmd_unit_bot)

@@ -566,3 +566,78 @@ def import_price_file(company_id, filename, data):
         )
         added += 1
     return {"added": added, "skipped": skipped}
+
+
+TANK_SIZES = (100, 150, 200, 240, 250, 300)
+
+
+def ecu_estimates(company_id, days=30, apply=False):
+    import statistics
+    from . import sync
+    from .samsara import METERS_PER_MILE
+    from .unit_bot import parse_time
+    client, _ = sync.client_for(company_id)
+    end = datetime.now(timezone.utc)
+    start = end - timedelta(days=days)
+    stamp = "%Y-%m-%dT%H:%M:%SZ"
+    links = rows("""select v.external_id, t.id, t.unit_number, t.tank_gallons, t.mpg from vehicle_links v
+                    join trucks t on t.id = v.truck_id where v.company_id = %s and not v.ignored and v.provider = 'samsara'""",
+                 (company_id,))
+
+    def series(vehicle, kind):
+        found = []
+        for row in client.paginate("/fleet/vehicles/stats/history", {"types": kind, "vehicleIds": vehicle,
+                                   "startTime": start.strftime(stamp), "endTime": end.strftime(stamp)}):
+            found += [(parse_time(p["time"]), p["value"]) for p in (row.get(kind) or [])]
+        return sorted(found)
+
+    def before(points, moment):
+        best = None
+        for when, value in points:
+            if when > moment:
+                break
+            best = value
+        return best
+
+    out = []
+    for link in links:
+        odo = series(link["external_id"], "obdOdometerMeters")
+        used = series(link["external_id"], "fuelConsumedMilliliters")
+        level = series(link["external_id"], "fuelPercents")
+        result = {"unit": link["unit_number"], "truck_id": link["id"], "mpg": None, "tank": None, "tank_raw": None, "fills": 0}
+        if len(odo) > 1 and len(used) > 1:
+            miles = (odo[-1][1] - odo[0][1]) / METERS_PER_MILE
+            gallons = (used[-1][1] - used[0][1]) / 3785.41
+            if gallons > 50 and miles > 300 and 3 < miles / gallons < 12:
+                result["mpg"] = round(miles / gallons, 2)
+        stretches = []
+        run = level[:1]
+        for point in level[1:]:
+            if point[1] > min(v for _, v in run) + 10:
+                stretches.append(run)
+                run = [point]
+            else:
+                run.append(point)
+        stretches.append(run)
+        sizes = []
+        for run in stretches:
+            if not run or max(v for _, v in run) - run[-1][1] < 30:
+                continue
+            top = max(run, key=lambda p: p[1])
+            a, b = before(used, top[0]), before(used, run[-1][0])
+            if a is not None and b is not None and b > a:
+                sizes.append((b - a) / 3785.41 / ((top[1] - run[-1][1]) / 100))
+        if len(sizes) >= 6:
+            middle = statistics.median(sizes)
+            spread = statistics.median(abs(s - middle) for s in sizes)
+            if spread < middle * 0.15:
+                result["tank_raw"] = round(middle)
+                result["tank"] = max([size for size in TANK_SIZES if size <= middle * 1.05] or [TANK_SIZES[0]])
+        result["fills"] = len(sizes)
+        if apply:
+            if result["mpg"]:
+                execute("update trucks set mpg = %s, updated_at = now() where id = %s", (result["mpg"], link["id"]))
+            if result["tank"]:
+                execute("update trucks set tank_gallons = %s, updated_at = now() where id = %s", (result["tank"], link["id"]))
+        out.append(result)
+    return out

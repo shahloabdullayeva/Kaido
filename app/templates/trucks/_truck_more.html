@@ -58,6 +58,7 @@
     </div>
     <p><strong>Telegram group:</strong>
     {% if truck.telegram_chat_id %}connected to <strong>{{ truck.telegram_chat_title or 'a group' }}</strong>{% if group_truck and (group_truck.telegram_username or group_truck.telegram_user_id) %}, tags {{ '@' ~ group_truck.telegram_username if group_truck.telegram_username else group_truck.driver_name }}{% else %} — driver has not sent /unit yet{% endif %}.
+    {% elif app_config.COMPANY_BOT_NAMES.get(truck.company_id) %}not connected. Add <span class="mono">@{{ app_config.COMPANY_BOT_NAMES.get(truck.company_id) }}</span> to this truck's group and tag it: <span class="mono pti-code">@{{ app_config.COMPANY_BOT_NAMES.get(truck.company_id) }} {{ truck.unit_number }}</span>
     {% else %}not connected. Add <span class="mono">@kaidofleet_bot</span> to this truck's group and send <span class="mono pti-code">/truck {{ group_code }}</span>{% endif %}</p>
     <div class="actions-row">
       {% if truck.telegram_chat_id %}

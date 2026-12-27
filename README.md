@@ -548,6 +548,11 @@ rounded square with a white K (`static/favicon.svg`, `static/favicon.png` for `/
 
 ## Fuel
 
+Per-truck MPG and tank size from Samsara engine data: `manage.py ecu-estimates --company X [--days 30] [--apply]`.
+MPG = odometer miles / ECU fuel used. Tank = ECU gallons used over each 30%+ gauge drop between refuels, median of 6+
+stretches that agree within 15%, rounded down to a standard size (100/150/200/240/250/300). Saved to `trucks.mpg` and
+`trucks.tank_gallons`; fuel locations use `trucks.mpg` when there are not enough EFS fills to measure it.
+
 Winter rules (27 Dec 2026): automatic stops are 30+ mi out, the low-fuel alert never goes below 40% tank, cards add
 `Cold: low ...°F. Add diesel treat (anti-gel) when you fuel.` when the NWS forecast low at the stop within 36 h is
 -15°F or colder (`COLD_F` in app/fuel_bot.py, `weather.low_f`), and stations located only by city centre are skipped.
