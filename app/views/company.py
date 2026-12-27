@@ -85,7 +85,7 @@ def create_company():
 def index():
     company = one("select * from companies where id = %s", (g.company["id"],))
     members = rows(
-        """select u.id, u.name, u.email, u.status, u.telegram_chat_id, u.last_login_at, m.role
+        """select u.id, u.name, u.email, u.status, u.telegram_chat_id, u.telegram_username, u.last_login_at, m.role
            from memberships m join users u on u.id = m.user_id
            where m.company_id = %s order by lower(u.name)""",
         (g.company["id"],),
@@ -227,13 +227,32 @@ def add_member():
     )
     audit("member.added", "user", user["id"], {"role": role, "email": email})
     hint = ""
-    if telegram and not user.get("telegram_chat_id"):
+    if telegram:
         execute("update users set telegram_username = %s, updated_at = now() where id = %s", (telegram, user["id"]))
-        hint = f" Ask @{telegram} to open @{config.TELEGRAM_BOT_USERNAME} and press Start."
+        if not user.get("telegram_chat_id"):
+            hint = f" Ask @{telegram} to open @{config.TELEGRAM_BOT_USERNAME} and press Start."
     if temporary:
         flash(f"{name} added. Temporary password: {temporary} — give it to them in person and have them change it.{hint}", "ok")
     else:
         flash(f"{name} added to this company as {ROLE_LABELS[role]}.{hint}", "ok")
+    return redirect("/company")
+
+
+@bp.post("/company/members/<int:user_id>/telegram")
+@login_required
+@role_required("admin")
+def change_telegram(user_id):
+    if not one("select 1 from memberships where user_id = %s and company_id = %s", (user_id, g.company["id"])):
+        flash("Not a member of this company.", "bad")
+        return redirect("/company")
+    raw = (request.form.get("telegram") or "").strip()
+    telegram = forms.telegram_username(raw)
+    if raw and not telegram:
+        flash("That is not a valid Telegram username.", "bad")
+        return redirect("/company")
+    execute("update users set telegram_username = %s, updated_at = now() where id = %s", (telegram, user_id))
+    audit("member.telegram_changed", "user", user_id, {"telegram": telegram})
+    flash(f"Telegram set to @{telegram}." if telegram else "Telegram username removed.", "ok")
     return redirect("/company")
 
 

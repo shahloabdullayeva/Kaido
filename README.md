@@ -1184,3 +1184,29 @@ Log: `logs/updater.log`.
 
     venv/bin/python manage.py updater-login --phone +1XXXXXXXXXX     # then --code 12345, add --password if two-step is on
     systemctl enable --now kaido-updater        # deploy/kaido-updater.service
+
+## Unit bot (Samsara check)
+
+A second Telegram bot, separate from @kaidofleet_bot. Add it to any group and tag it with one or more units:
+`@<unit bot> 4207` (or `/check 4207`, or a reply to the bot). In a private chat just send the unit.
+It answers per unit from a live Samsara call:
+
+- `Unit 4207: connected to Samsara.` with how old the last data is and the last location
+- `Unit 003: in Samsara, but no data for 30 h.` when the last GPS is older than 24 h
+- `Unit 99999: not in Samsara.`
+
+Units are matched on the first token with a digit in the Samsara vehicle name, leading zeros ignored (003 = 3).
+Vehicle lists are cached 5 minutes.
+
+Only people in Kaido can use it: the sender's Telegram username must match a user's Telegram username
+(Company → People, set when adding a person or with Save next to each person), or their linked Telegram id.
+Everyone else gets a no-access line. It searches the Samsara accounts of the user's companies
+(all companies for platform owners), limited to `UNIT_BOT_COMPANIES` when set.
+
+Setup:
+
+1. BotFather: `/newbot`, then `/setprivacy` → Disable, so it sees `@mentions` in groups.
+2. In `.env`: `UNIT_BOT_TOKEN=...`, `UNIT_BOT_USERNAME=...` (optional, read from getMe), `UNIT_BOT_COMPANIES=4` (BOOKIT).
+3. `systemctl enable --now kaido-unit-bot` (deploy/kaido-unit-bot.service).
+
+Log: `logs/unit-bot.log`.

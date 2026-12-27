@@ -39,6 +39,9 @@ class Config:
     ENCRYPTION_KEY = os.environ.get("ENCRYPTION_KEY", "")
     TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "")
     TELEGRAM_BOT_USERNAME = os.environ.get("TELEGRAM_BOT_USERNAME", "kaidofleet_bot")
+    UNIT_BOT_TOKEN = os.environ.get("UNIT_BOT_TOKEN", "")
+    UNIT_BOT_USERNAME = os.environ.get("UNIT_BOT_USERNAME", "").lstrip("@")
+    UNIT_BOT_COMPANIES = {int(x) for x in os.environ.get("UNIT_BOT_COMPANIES", "").replace(" ", "").split(",") if x}
     FUEL_AUTOSEND = os.environ.get("FUEL_AUTOSEND", "") == "1"
     MUTE_NEW_GROUPS = os.environ.get("MUTE_NEW_GROUPS", "") == "1"
     TEST_GROUPS = {int(x) for x in os.environ.get("TEST_GROUPS", "").replace(" ", "").split(",") if x}

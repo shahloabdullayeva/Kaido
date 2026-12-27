@@ -91,7 +91,14 @@
       <tr>
         <td>{{ member.name }}{% if member.id == session.user_id %} <span class="badge info">you</span>{% endif %}</td>
         <td class="mono">{{ member.email }}</td>
-        <td>{% if member.telegram_chat_id %}<span class="badge ok">linked</span>{% else %}<span class="badge warn">not linked</span>{% endif %}</td>
+        <td>
+          <form method="post" action="/company/members/{{ member.id }}/telegram" class="inline">
+            <input type="hidden" name="csrf" value="{{ session.csrf }}">
+            <input name="telegram" value="{{ '@' ~ member.telegram_username if member.telegram_username else '' }}" maxlength="40" placeholder="@username" size="14">
+            <button class="btn small" type="submit">Save</button>
+          </form>
+          {% if member.telegram_chat_id %}<span class="badge ok">linked</span>{% else %}<span class="badge warn">not linked</span>{% endif %}
+        </td>
         <td>{{ member.last_login_at|ago }}</td>
         <td>
           {% if member.id != session.user_id %}
