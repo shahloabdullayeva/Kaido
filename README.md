@@ -1206,7 +1206,7 @@ Kaido, else the first number in the group title, "#1323 C/D ..."), so one driver
 after them in a group is ignored. In a private chat they need the unit.
 
 - `@<unit bot> status` (or `/status`): moving with speed and direction, stopped with engine running, or parked
-  with engine off; address, odometer, the exact time of the reading in the company time zone, and a map link.
+  with engine off; address, how long it has been sitting there (from Samsara GPS history, up to 7 days), odometer, the exact time of the reading in the company time zone, and a map link.
 - `@<unit bot> alerts` (or `/alerts`, `codes`, `faults`): warning lights, fault codes (J1939 SPN/FMI and OBD-II)
   and the last sensor readings: coolant °F, oil psi, battery V, DEF %, fuel %.
 

@@ -16,6 +16,7 @@ log = get("unit-bot")
 VEHICLE_TTL = 300
 FRESH_HOURS = 2
 MAX_UNITS = 10
+SAME_SPOT_MILES = 0.3
 COMPASS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
 
 NO_ACCESS = "You don't have access to this bot. Ask the office to add your Telegram username in Kaido."
@@ -208,6 +209,40 @@ def value(stat):
     return (stat or {}).get("value")
 
 
+def sitting_since(client, vehicle_id, point):
+    from datetime import timedelta
+    from .fuel import haversine
+    lat, lon = point.get("latitude"), point.get("longitude")
+    if lat is None:
+        return None, False
+    now = datetime.now(timezone.utc)
+    for days in (1, 7):
+        start = now - timedelta(days=days)
+        found = client.paginate("/fleet/vehicles/stats/history", {
+            "types": "gps", "vehicleIds": vehicle_id,
+            "startTime": start.strftime("%Y-%m-%dT%H:%M:%SZ"), "endTime": now.strftime("%Y-%m-%dT%H:%M:%SZ")})
+        points = [g for r in found for g in (r.get("gps") or [])]
+        points.sort(key=lambda g: g.get("time") or "", reverse=True)
+        since = None
+        for g in points:
+            moved = (g.get("speedMilesPerHour") or 0) >= 5 or haversine(lat, lon, g["latitude"], g["longitude"]) > SAME_SPOT_MILES
+            if moved:
+                return since, False
+            since = parse_time(g.get("time"))
+    return start, True
+
+
+def duration(seconds):
+    minutes = int(seconds // 60)
+    days, minutes = divmod(minutes, 1440)
+    hours, minutes = divmod(minutes, 60)
+    if days:
+        return f"{days} day{'s' if days != 1 else ''} {hours} h"
+    if hours:
+        return f"{hours} h {minutes} min"
+    return f"{minutes} min"
+
+
 def status(unit, companies):
     found = find(unit, companies)
     if isinstance(found, str):
@@ -234,6 +269,14 @@ def status(unit, companies):
     place = ((point.get("reverseGeo") or {}).get("formattedLocation") or "").strip()
     if place:
         lines.append(place)
+    if speed < 3:
+        try:
+            since, longer = sitting_since(client, str(vehicle["id"]), point)
+        except SamsaraError:
+            since, longer = None, False
+        if since:
+            lines.append("Sitting here over 7 days" if longer else
+                         f"Sitting here {duration((datetime.now(timezone.utc) - since).total_seconds())}")
     meters = value(extra.get("obdOdometerMeters")) or value(extra.get("gpsOdometerMeters"))
     if meters:
         lines.append(f"Odometer {meters_to_miles(meters):,} mi")
