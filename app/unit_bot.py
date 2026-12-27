@@ -648,7 +648,8 @@ def handle(message):
         from . import onboarding, telegram
         token = telegram.OVERRIDE.set(config.UNIT_BOT_TOKEN)
         try:
-            onboarding.link_by_username(message["chat"], telegram.send, config.UNIT_BOT_TOKEN if carries_company() else "-")
+            done = onboarding.link_by_username(message["chat"], telegram.send, config.UNIT_BOT_TOKEN if carries_company() else "-")
+            log.info("start from @%s (%s): %s", message["chat"].get("username"), message["chat"]["id"], "linked" if done else "not linked")
         finally:
             telegram.OVERRIDE.reset(token)
         return
