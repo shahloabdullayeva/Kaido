@@ -26,7 +26,7 @@
   <div class="stat {{ 'warn' if kpi.missed > 0 else '' }}"><div class="stat-label">Missed savings</div><div class="stat-value fuel-miss">${{ kpi.missed|number }}</div>
     <div class="stat-hint">a cheaper stop was nearby · {{ kpi.checked }} of {{ kpi.fills }} fills checked</div></div>
   <div class="stat"><div class="stat-label">Suggestions taken</div><div class="stat-value">{{ offers.taken }} / {{ offers.sent }}</div>
-    <div class="stat-hint">{% if offers.saved > 0 %}saved {{ offers.saved|money }}{% else %}from the Telegram fuel cards{% endif %}</div></div>
+    <div class="stat-hint">{% if offers.saved > 0 %}saved {{ offers.saved|money }}{% else %}from the Telegram fuel locations{% endif %}</div></div>
 </div>
 
 {% include "fuel/_market.html" %}

@@ -394,7 +394,7 @@ def info_line(option):
 
 def card(truck, offer, options, index=0, before=None):
     pct = offer["fuel_percent"]
-    top = f"<b>Fuel</b> · Unit {escape(fuel.unit_label(truck['unit_number']))}"
+    top = f"<b>Fuel location</b> · Unit {escape(fuel.unit_label(truck['unit_number']))}"
     if pct is not None:
         top += f" · Tank {float(pct):.0f}%"
     who = mention(truck)
