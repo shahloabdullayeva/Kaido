@@ -197,8 +197,8 @@ def checks(truck):
     return found, clear
 
 
-def message(truck, kind, detail, office):
-    lines = [f"<b>{title_of(kind)}</b> · Unit {escape(unit_label(truck['unit_number']))}", escape(detail)]
+def message(truck, kind, detail, office, topic=None):
+    lines = [f"<b>{TOPIC_TITLES.get(topic) or title_of(kind)}</b> · Unit {escape(unit_label(truck['unit_number']))}", escape(detail)]
     if truck.get("location"):
         lines.append(f"Near {escape(truck['location'])}")
     if office:
@@ -208,13 +208,33 @@ def message(truck, kind, detail, office):
     return "\n".join(lines)
 
 
-def deliver(truck, kind, detail, office_too=True):
+FAULT_TOPICS = [
+    ("tires", {241, 242, 929, 1699, 2586}, ("tire", "tyre")),
+    ("coolant", {110, 111, 112}, ("coolant",)),
+    ("oil", {98, 100, 175}, ("oil pressure", "oil level", "oil temperature")),
+    ("charging", {167}, ("alternator", "charging")),
+    ("battery", {158, 168}, ("battery",)),
+    ("def", {1761, 3031, 3361, 3516, 4364, 4376}, ("diesel exhaust fluid", "def ", "scr ")),
+]
+TOPIC_TITLES = {"tires": "Tire pressure", "coolant": "Engine temperature", "oil": "Oil pressure",
+                "charging": "Charging", "battery": "Battery", "def": "DEF"}
+
+
+def fault_topic(fault):
+    text = (fault.get("description") or "").lower() + " "
+    for topic, spns, words in FAULT_TOPICS:
+        if fault.get("spn") in spns or any(word in text for word in words):
+            return topic
+    return None
+
+
+def deliver(truck, kind, detail, office_too=True, topic=None):
     sent = False
     if truck.get("telegram_chat_id") and base_kind(kind) not in OFFICE_ONLY:
-        sent = bool(send(truck["telegram_chat_id"], message(truck, kind, detail, False)).get("ok")) or sent
+        sent = bool(send(truck["telegram_chat_id"], message(truck, kind, detail, False, topic)).get("ok")) or sent
     if office_too:
         from .alert_group import health_topic, office
-        for result in office(truck["company_id"], health_topic(kind), message(truck, kind, detail, True)):
+        for result in office(truck["company_id"], topic or health_topic(kind), message(truck, kind, detail, True, topic)):
             sent = bool(result.get("ok")) or sent
     return sent
 
@@ -271,7 +291,7 @@ def fault_alerts(dry=False):
                on conflict do nothing returning id""",
             (fault["company_id"], fault["truck_id"], detail, fault["id"]),
         )
-        if alert and deliver(truck, "check_engine", detail, office_too=fault["severity"] != "high"):
+        if alert and deliver(truck, "check_engine", detail, office_too=fault["severity"] != "high", topic=fault_topic(fault)):
             execute("update health_alerts set sent_at = now() where id = %s", (alert["id"],))
     execute("""update health_alerts a set cleared_at = f.cleared_at from fault_events f
                where a.fault_id = f.id and a.cleared_at is null and f.cleared_at is not null""")
