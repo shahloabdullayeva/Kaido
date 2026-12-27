@@ -1219,6 +1219,9 @@ after them in a group is ignored. In a private chat they need the unit.
 Units are matched on the first token with a digit in the Samsara vehicle name, leading zeros ignored (003 = 3).
 Vehicle lists are cached 5 minutes.
 
+It stays silent unless the message is exactly a tag plus units (`4207 003`, `unit 4207`) or a known command
+(`status`, `alerts`, `alerts full`): no help text, no reply to a bare tag, typos or other words. Log: `logs/unit-bot.log`.
+
 Only people in Kaido can use it: the sender's Telegram username must match a user's Telegram username
 (Company → People, set when adding a person or with Save next to each person), or their linked Telegram id.
 Everyone else gets a no-access line. It searches the Samsara accounts of the user's companies

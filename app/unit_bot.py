@@ -1,3 +1,4 @@
+import logging
 import re
 import time
 from datetime import datetime, timezone
@@ -5,7 +6,7 @@ from zoneinfo import ZoneInfo
 
 import requests
 
-from .config import config
+from .config import ROOT, config
 from .db import one, rows
 from .logs import get, redact
 from .samsara import SamsaraError, lamp_summary, meters_to_miles, parse_fault_codes
@@ -20,7 +21,6 @@ SAME_SPOT_MILES = 0.3
 COMPASS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
 
 NO_ACCESS = "You don't have access to this bot. Ask the office to add your Telegram username in Kaido."
-HOW = "Tag me with a unit: @{bot} 4207\nIn a truck group: @{bot} status, @{bot} alerts, @{bot} alerts full"
 
 _vehicles = {}
 
@@ -471,13 +471,25 @@ def group_unit(chat, companies):
     return name_unit(chat.get("title") or "")
 
 
-def command(text):
-    words = re.sub(r"@\w+", " ", (text or "").lower()).replace("/", " ").split()
-    if any(w in ("status", "where", "location") for w in words):
-        return "status"
-    if any(w in ("alerts", "alert", "codes", "code", "faults", "fault", "sensors") for w in words):
-        return "full" if any(w in ("full", "all", "everything") for w in words) else "alerts"
-    return "check"
+COMMAND_WORDS = {"status", "alerts", "alert", "full"}
+
+
+def understood(text, me):
+    words = [w.strip("#().:!?,;").lower() for w in re.sub(r"@\w+", " ", text or "").replace("/", " ").split()]
+    words = [w for w in words if w and w not in ("unit", "truck", "and")]
+    if not words:
+        return None
+    commands = [w for w in words if w in COMMAND_WORDS]
+    rest = [w for w in words if w not in COMMAND_WORDS]
+    if any(not (re.search(r"\d", w) and re.fullmatch(r"(unit|truck)?#?[a-z0-9\-]{1,12}", w)) for w in rest):
+        return None
+    if not commands:
+        return "check" if rest else None
+    if commands == ["full"]:
+        return None
+    if "status" in commands:
+        return "status" if set(commands) == {"status"} else None
+    return "full" if "full" in commands else "alerts"
 
 
 def handle(message):
@@ -485,27 +497,29 @@ def handle(message):
     if not message.get("from") or message["from"].get("is_bot") or not addressed(message, me):
         return
     text = message.get("text") or message.get("caption") or ""
+    mode = understood(text, me)
+    if not mode:
+        log.info("ignored: %r", text[:80])
+        return
     user = sender_user(message["from"])
     if not user:
         log.info("no access: %s (%s)", message["from"].get("username"), message["from"].get("id"))
-        reply(message, NO_ACCESS)
+        if message["chat"].get("type") == "private":
+            reply(message, NO_ACCESS)
         return
     companies = companies_for(user)
     if not companies:
-        reply(message, "Your company has no Samsara connected in Kaido.")
         return
-    mode = command(text)
     private = message["chat"].get("type") == "private"
     if mode in ("status", "alerts", "full") and not private:
         unit = group_unit(message["chat"], companies)
         if not unit:
-            reply(message, "This group is not linked to a truck.")
+            log.info("group %s has no truck", message["chat"].get("title"))
             return
         units = [unit]
     else:
         units = wanted_units(text, me)
     if not units:
-        reply(message, HOW.format(bot=me))
         return
     log.info("%s asked %s %s", user["email"], mode, ",".join(units))
     if mode == "status":
@@ -522,6 +536,10 @@ def run():
     if not enabled():
         print("UNIT_BOT_TOKEN is not set in .env")
         return 1
+    handler = logging.FileHandler(ROOT / "logs" / "unit-bot.log", encoding="utf-8")
+    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+    log.addHandler(handler)
+    log.setLevel(logging.INFO)
     print(f"Unit bot @{bot_username()} listening. Ctrl-C to stop.")
     offset = None
     failures = 0
