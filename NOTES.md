@@ -407,3 +407,4 @@ rather than an empty map.
 - 27 Dec 2026: alerts reply adds year/make/model, engine state, module and source address per code, manufacturer-specific flag, a time per reading and a warning on readings over 12 h old (her ask).
 - 27 Dec 2026: `alerts full` added (every reading Samsara gives for the truck). DPF soot level is not in the Samsara stats API: none of the soot stat names were accepted.
 - 27 Dec 2026: unit bot is silent on a bare tag, unknown words or typos, and in groups for people without access or groups with no truck (her ask). The help text is gone.
+- 27 Dec 2026: `/reminder <what> remind in 2h` in a private chat with the unit bot (her ask); `bot_reminders` table.

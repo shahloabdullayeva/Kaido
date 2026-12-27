@@ -1985,3 +1985,14 @@ create table if not exists helper_settings (
   value text not null,
   updated_at timestamptz not null default now()
 );
+
+create table if not exists bot_reminders (
+  id bigserial primary key,
+  user_id int references users(id) on delete cascade,
+  chat_id bigint not null,
+  note text not null,
+  remind_at timestamptz not null,
+  sent_at timestamptz,
+  created_at timestamptz not null default now()
+);
+create index if not exists bot_reminders_due_idx on bot_reminders (remind_at) where sent_at is null;

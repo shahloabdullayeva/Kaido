@@ -1199,6 +1199,10 @@ It answers per unit from a live Samsara call:
 - `Unit 003: connected but no data for 30 h` when the last data is older than 2 h
 - `Unit 99999: not in Samsara`
 
+Reminders, private chat only: `/reminder need to replace radiator on unit 4207 remind in 2h` (also `in 3 hours`,
+`in 30 min`, `in 1 day`, up to 60 days). It confirms the time and sends `Reminder: ...` back in that chat when due
+(`bot_reminders` table, checked every ~20 s by the bot loop).
+
 Two more commands, same tag:
 
 In a group, `status` and `alerts` take no unit: they answer only for that group's truck (the truck linked to the group in

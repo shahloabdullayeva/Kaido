@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 import requests
 
 from .config import ROOT, config
-from .db import one, rows
+from .db import execute, insert, one, rows
 from .logs import get, redact
 from .samsara import SamsaraError, lamp_summary, meters_to_miles, parse_fault_codes
 
@@ -471,6 +471,40 @@ def group_unit(chat, companies):
     return name_unit(chat.get("title") or "")
 
 
+WHEN = re.compile(r"(?:remind(?:\s+me)?\s+)?(?:in\s+)?(\d+(?:\.\d+)?)\s*(m|min|mins|minutes?|h|hr|hrs|hours?|d|days?)\b\.?$", re.I)
+
+
+def reminder(message, user):
+    from datetime import timedelta
+    body = re.sub(r"^/reminder(@\w+)?", "", (message.get("text") or "").strip(), flags=re.I).strip()
+    found = WHEN.search(body)
+    if not found:
+        reply(message, "Add when, like: /reminder replace radiator on 4207 remind in 2h")
+        return
+    amount = float(found.group(1))
+    unit = found.group(2).lower()[0]
+    delta = timedelta(minutes=amount) if unit == "m" else timedelta(hours=amount) if unit == "h" else timedelta(days=amount)
+    note = body[:found.start()].strip(" ,.-")
+    if not note or delta.total_seconds() <= 0 or delta > timedelta(days=60):
+        reply(message, "Add what and when, like: /reminder replace radiator on 4207 remind in 2h")
+        return
+    due = datetime.now(timezone.utc) + delta
+    insert("insert into bot_reminders (user_id, chat_id, note, remind_at) values (%s, %s, %s, %s) returning id",
+           (user["id"], message["chat"]["id"], note[:1000], due))
+    companies = companies_for(user)
+    reply(message, f"Reminder set for {stamp(due, companies[0]) if companies else due.strftime('%b %d %H:%M UTC')}:\n{note}")
+
+
+def send_reminders():
+    for row in rows("select * from bot_reminders where sent_at is null and remind_at <= now() order by remind_at limit 20"):
+        execute("update bot_reminders set sent_at = now() where id = %s and sent_at is null", (row["id"],))
+        try:
+            call("sendMessage", {"chat_id": row["chat_id"], "text": f"Reminder: {row['note']}"})
+        except Down as err:
+            log.warning("reminder %s not sent: %s", row["id"], err)
+            execute("update bot_reminders set sent_at = null where id = %s", (row["id"],))
+
+
 COMMAND_WORDS = {"status", "alerts", "alert", "full"}
 
 
@@ -497,6 +531,11 @@ def handle(message):
     if not message.get("from") or message["from"].get("is_bot") or not addressed(message, me):
         return
     text = message.get("text") or message.get("caption") or ""
+    if re.match(r"^/reminder(@\w+)?(\s|$)", text, re.I):
+        user = sender_user(message["from"])
+        if user and message["chat"].get("type") == "private":
+            reminder(message, user)
+        return
     mode = understood(text, me)
     if not mode:
         log.info("ignored: %r", text[:80])
@@ -545,7 +584,11 @@ def run():
     failures = 0
     while True:
         try:
-            updates = call("getUpdates", {"timeout": 25, "offset": offset,
+            send_reminders()
+        except Exception:
+            log.exception("reminders failed")
+        try:
+            updates = call("getUpdates", {"timeout": 20, "offset": offset,
                                           "allowed_updates": ["message"]}, timeout=35) or []
             failures = 0
         except Down as err:
