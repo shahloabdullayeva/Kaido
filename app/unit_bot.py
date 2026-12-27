@@ -1,13 +1,14 @@
 import re
 import time
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 
 import requests
 
 from .config import config
 from .db import one, rows
 from .logs import get, redact
-from .samsara import SamsaraError
+from .samsara import SamsaraError, lamp_summary, meters_to_miles, parse_fault_codes
 
 API = "https://api.telegram.org"
 log = get("unit-bot")
@@ -15,9 +16,10 @@ log = get("unit-bot")
 VEHICLE_TTL = 300
 FRESH_HOURS = 2
 MAX_UNITS = 10
+COMPASS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
 
 NO_ACCESS = "You don't have access to this bot. Ask the office to add your Telegram username in Kaido."
-HOW = "Tag me with the unit number, like @{bot} 4207"
+HOW = "Tag me with a unit: @{bot} 4207\n@{bot} status 4207 for location and mileage\n@{bot} alerts 4207 for codes and sensors"
 
 _vehicles = {}
 
@@ -142,7 +144,7 @@ def ago(moment):
     return f"{int(seconds // 86400)} days ago"
 
 
-def check(unit, companies):
+def find(unit, companies):
     target = norm(unit)
     errors = 0
     best = None
@@ -160,19 +162,143 @@ def check(unit, companies):
         for vehicle in matches:
             point = gps.get(str(vehicle["id"])) or {}
             moment = parse_time(point.get("time")) if point.get("time") else None
-            candidate = (moment or datetime.min.replace(tzinfo=timezone.utc), vehicle, point, moment)
+            candidate = (moment or datetime.min.replace(tzinfo=timezone.utc), client, company, vehicle, point, moment)
             if not best or candidate[0] > best[0]:
                 best = candidate
     if not best:
         if errors and errors == len(companies):
             return f"Unit {unit}: Samsara did not answer, try again in a minute."
         return f"Unit {unit}: not in Samsara"
-    _, vehicle, point, moment = best
+    return best[1:]
+
+
+def check(unit, companies):
+    found = find(unit, companies)
+    if isinstance(found, str):
+        return found
+    moment = found[4]
     if not moment:
         return f"Unit {unit}: connected but no data"
     if (datetime.now(timezone.utc) - moment).total_seconds() > FRESH_HOURS * 3600:
         return f"Unit {unit}: connected but no data for {ago(moment).replace(' ago', '')}"
     return f"Unit {unit}: connected"
+
+
+def stats(client, vehicle_id, types):
+    merged = {}
+    for start in range(0, len(types), 4):
+        for row in client.paginate("/fleet/vehicles/stats", {"types": ",".join(types[start:start + 4]),
+                                                             "vehicleIds": vehicle_id}):
+            merged.update(row)
+    return merged
+
+
+def stamp(moment, company):
+    zone = ZoneInfo(company_tz(company))
+    local = moment.astimezone(zone)
+    return local.strftime("%b %d, %I:%M %p ").replace(" 0", " ") + local.tzname()
+
+
+def company_tz(company):
+    row = one("select timezone from companies where id = %s", (company["id"],))
+    return (row or {}).get("timezone") or config.TIMEZONE
+
+
+def value(stat):
+    return (stat or {}).get("value")
+
+
+def status(unit, companies):
+    found = find(unit, companies)
+    if isinstance(found, str):
+        return found
+    client, company, vehicle, point, moment = found
+    if not moment:
+        return f"Unit {unit}: connected but no data"
+    try:
+        extra = stats(client, str(vehicle["id"]), ["engineStates", "obdOdometerMeters", "gpsOdometerMeters"])
+    except SamsaraError:
+        extra = {}
+    speed = point.get("speedMilesPerHour") or 0
+    engine = value(extra.get("engineState"))
+    if speed >= 3:
+        heading = point.get("headingDegrees")
+        state = f"Moving, {speed:.0f} mph" + (f" {COMPASS[int((heading + 22.5) // 45) % 8]}" if heading is not None else "")
+    elif engine in ("On", "Idle"):
+        state = "Stopped, engine running"
+    elif engine == "Off":
+        state = "Parked, engine off"
+    else:
+        state = "Stopped"
+    lines = [f"Unit {unit}: {state}"]
+    place = ((point.get("reverseGeo") or {}).get("formattedLocation") or "").strip()
+    if place:
+        lines.append(place)
+    meters = value(extra.get("obdOdometerMeters")) or value(extra.get("gpsOdometerMeters"))
+    if meters:
+        lines.append(f"Odometer {meters_to_miles(meters):,} mi")
+    lines.append(stamp(moment, company))
+    if (datetime.now(timezone.utc) - moment).total_seconds() > FRESH_HOURS * 3600:
+        lines.append(f"No data for {ago(moment).replace(' ago', '')}")
+    if point.get("latitude") is not None:
+        lines.append(f"https://maps.google.com/?q={point['latitude']},{point['longitude']}")
+    return "\n".join(lines)
+
+
+SENSORS = ["faultCodes", "engineCoolantTemperatureMilliC", "engineOilPressureKPa", "batteryMilliVolts",
+           "defLevelMilliPercent", "fuelPercents", "engineStates"]
+
+
+def sensor_lines(data):
+    out = []
+    coolant = value(data.get("engineCoolantTemperatureMilliC"))
+    if coolant is not None:
+        out.append(f"Coolant {coolant / 1000 * 9 / 5 + 32:.0f}°F")
+    oil = value(data.get("engineOilPressureKPa"))
+    if oil is not None:
+        out.append(f"Oil {oil * 0.145038:.0f} psi")
+    volts = value(data.get("batteryMilliVolts"))
+    if volts is not None:
+        out.append(f"Battery {volts / 1000:.1f} V")
+    level = value(data.get("defLevelMilliPercent"))
+    if level is not None:
+        out.append(f"DEF {level / 1000:.0f}%")
+    fuel = value(data.get("fuelPercent"))
+    if fuel is not None:
+        out.append(f"Fuel {fuel:.0f}%")
+    return out
+
+
+def alerts(unit, companies):
+    found = find(unit, companies)
+    if isinstance(found, str):
+        return found
+    client, company, vehicle, point, moment = found
+    try:
+        data = stats(client, str(vehicle["id"]), SENSORS)
+    except SamsaraError:
+        return f"Unit {unit}: Samsara did not answer, try again in a minute."
+    codes = data.get("faultCodes") or {}
+    faults = parse_fault_codes(codes)
+    lamp, _ = lamp_summary((codes.get("j1939") or {}).get("checkEngineLights"))
+    if (codes.get("obdii") or {}).get("checkEngineLightIsOn"):
+        lamp = "check engine"
+    lines = [f"Unit {unit}: " + (f"{len(faults)} fault code" + ("s" if len(faults) != 1 else "") if faults else "no fault codes")]
+    if lamp:
+        lines.append(f"Lights on: {lamp.replace('+', ', ')}")
+    for fault in faults[:8]:
+        code = f"SPN {fault['spn']} FMI {fault['fmi']}" if fault["protocol"] == "j1939" else fault["dtc_code"]
+        text = fault["description"] if fault["description"] != code else ""
+        lines.append(f"{code}" + (f": {text}" if text else ""))
+    if len(faults) > 8:
+        lines.append(f"and {len(faults) - 8} more")
+    readings = sensor_lines(data)
+    if readings:
+        lines.append(", ".join(readings))
+    when = parse_time(codes.get("time")) if codes.get("time") else moment
+    if when:
+        lines.append(stamp(when, company))
+    return "\n".join(lines)
 
 
 def addressed(message, me):
@@ -189,6 +315,15 @@ def addressed(message, me):
                 return True
     replied = (message.get("reply_to_message") or {}).get("from") or {}
     return (replied.get("username") or "").lower() == me.lower()
+
+
+def command(text):
+    words = re.sub(r"@\w+", " ", (text or "").lower()).replace("/", " ").split()
+    if any(w in ("status", "where", "location") for w in words):
+        return "status"
+    if any(w in ("alerts", "alert", "codes", "code", "faults", "fault", "sensors") for w in words):
+        return "alerts"
+    return "check"
 
 
 def handle(message):
@@ -209,8 +344,14 @@ def handle(message):
     if not companies:
         reply(message, "Your company has no Samsara connected in Kaido.")
         return
-    log.info("%s asked %s", user["email"], ",".join(units))
-    reply(message, "\n".join(check(unit, companies) for unit in units))
+    mode = command(text)
+    log.info("%s asked %s %s", user["email"], mode, ",".join(units))
+    if mode == "status":
+        reply(message, "\n\n".join(status(unit, companies) for unit in units))
+    elif mode == "alerts":
+        reply(message, "\n\n".join(alerts(unit, companies) for unit in units))
+    else:
+        reply(message, "\n".join(check(unit, companies) for unit in units))
 
 
 def run():

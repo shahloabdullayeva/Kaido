@@ -1199,6 +1199,13 @@ It answers per unit from a live Samsara call:
 - `Unit 003: connected but no data for 30 h` when the last data is older than 2 h
 - `Unit 99999: not in Samsara`
 
+Two more commands, same tag:
+
+- `@<unit bot> status 4207` (or `/status 4207`): moving with speed and direction, stopped with engine running, or parked
+  with engine off; address, odometer, the exact time of the reading in the company time zone, and a map link.
+- `@<unit bot> alerts 4207` (or `/alerts`, `codes`, `faults`): warning lights, fault codes (J1939 SPN/FMI and OBD-II)
+  and the last sensor readings: coolant °F, oil psi, battery V, DEF %, fuel %.
+
 Units are matched on the first token with a digit in the Samsara vehicle name, leading zeros ignored (003 = 3).
 Vehicle lists are cached 5 minutes.
 
