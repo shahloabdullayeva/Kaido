@@ -417,3 +417,4 @@ rather than an empty map.
 - 27 Dec 2026 (her ask: add the bot to any group, tag with unit, it should send fuel cards): Nigsam fuel assistant on; tagging @kaidonigsambot with one unit in an unlinked group links it to that truck; fuel cards and buttons for Nigsam groups go through that bot.
 - 27 Dec 2026: she renamed the Telegram fuel card to "fuel location" ("fuel card sounds like EFS cards"): message header "Fuel location · Unit ...", UI and admin bot wording changed. Say fuel location, not fuel card.
 - 27 Dec 2026: Nigsam MPG + tank sizes saved from Samsara (ecu-estimates --apply): 0202 6.89, 111 7.6/150 gal, 20 8.18, 222 7.37/200, 555 6.65/200, 6016 8.03/240, 714 7.41. Company and truck pages tell Nigsam to tag @kaidonigsambot with the unit instead of /truck (COMPANY_BOT_NAMES).
+- 27 Dec 2026 (her ask, the on-screen temporary password was missed): pressing Start in @kaidofleet_bot sends a never-signed-in user a fresh temporary password.

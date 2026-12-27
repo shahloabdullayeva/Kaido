@@ -3,7 +3,8 @@ import argparse
 import sys
 from pathlib import Path
 
-from app.config import ROOT
+from html import escape
+from app.config import ROOT, config
 from app.db import execute, insert, one, rows
 from app.security import hash_password, random_token
 
@@ -324,7 +325,8 @@ def link_by_username(chat, send):
     username = (chat.get("username") or "").lower()
     if chat.get("type") != "private" or not username:
         return False
-    users = rows("select id, name, telegram_chat_id from users where lower(telegram_username) = %s", (username,))
+    users = rows("select id, name, email, telegram_chat_id, last_login_at from users where lower(telegram_username) = %s and status = 'active'",
+                 (username,))
     if len(users) != 1:
         return False
     user = users[0]
@@ -333,7 +335,19 @@ def link_by_username(chat, send):
     if user["telegram_chat_id"]:
         return False
     execute("update users set telegram_chat_id = %s, updated_at = now() where id = %s", (chat["id"], user["id"]))
-    send(chat["id"], f"Connected. Kaido sign-in codes for {user['name']} will arrive here.")
+    if user["last_login_at"]:
+        send(chat["id"], f"Connected. Kaido sign-in codes for {user['name']} will arrive here.")
+        return True
+    password = "K" + random_token(12) + "7a"
+    execute("update users set password_hash = %s, failed_logins = 0, locked_until = null, updated_at = now() where id = %s",
+            (hash_password(password), user["id"]))
+    send(chat["id"], "\n".join([
+        f"<b>Welcome to Kaido, {escape(user['name'])}</b>",
+        f"Sign in at {config.APP_URL}/login",
+        f"Email: <code>{escape(user['email'])}</code>",
+        f"Temporary password: <code>{password}</code>",
+        "Sign-in codes will arrive here. Change the password on the Account page, then delete this message.",
+    ]))
     return True
 
 

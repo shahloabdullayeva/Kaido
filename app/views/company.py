@@ -230,7 +230,8 @@ def add_member():
     if telegram:
         execute("update users set telegram_username = %s, updated_at = now() where id = %s", (telegram, user["id"]))
         if not user.get("telegram_chat_id"):
-            hint = f" Ask @{telegram} to open @{config.TELEGRAM_BOT_USERNAME} and press Start."
+            hint = (f" Ask @{telegram} to open @{config.TELEGRAM_BOT_USERNAME} and press Start"
+                    + (": a sign-in password is sent there until they first sign in." if not user.get("last_login_at") else "."))
     if temporary:
         flash(f"{name} added. Temporary password: {temporary} — give it to them in person and have them change it.{hint}", "ok")
     else:

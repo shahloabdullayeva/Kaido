@@ -126,6 +126,10 @@ No build step, no frontend framework. Shell scripts in `bin/` run it.
 
 ## Signing in
 
+New people get their password over Telegram: when someone added with a Telegram username presses Start in
+@kaidofleet_bot and has never signed in, the bot links them and sends a fresh temporary password with the sign-in link
+and their email (a new one each time until their first sign-in). Nothing is stored in plain text.
+
 Password and a captcha, then a six-digit code sent to Telegram on every sign-in. The code is
 sent as its own `<code>` line, so tapping it in Telegram copies just the number.
 No browser is remembered.
