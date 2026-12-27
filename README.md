@@ -1208,7 +1208,10 @@ after them in a group is ignored. In a private chat they need the unit.
 - `@<unit bot> status` (or `/status`): moving with speed and direction, stopped with engine running, or parked
   with engine off; address, how long it has been sitting there (from Samsara GPS history, up to 7 days), odometer, the exact time of the reading in the company time zone, and a map link.
 - `@<unit bot> alerts` (or `/alerts`, `codes`, `faults`): warning lights, fault codes (J1939 SPN/FMI and OBD-II)
-  and the last sensor readings: coolant °F, oil psi, battery V, DEF %, fuel %.
+  and the last sensor readings: coolant °F, oil psi, battery V, DEF %, fuel %. It also shows the truck's year, make and
+  model, engine on/idling/off, each code's module (J1939 source address name and number), occurrence count, and marks
+  manufacturer specific codes (SPN 516096-524287, OBD-II P1/P2/P3...). Every reading has its own time; anything over
+  12 h old gets "Warning: data X h old".
 
 Units are matched on the first token with a digit in the Samsara vehicle name, leading zeros ignored (003 = 3).
 Vehicle lists are cached 5 minutes.

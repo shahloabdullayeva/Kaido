@@ -292,24 +292,75 @@ SENSORS = ["faultCodes", "engineCoolantTemperatureMilliC", "engineOilPressureKPa
            "defLevelMilliPercent", "fuelPercents", "engineStates"]
 
 
-def sensor_lines(data):
+STALE_HOURS = 12
+ENGINE = {"On": "running", "Idle": "idling", "Off": "off"}
+
+
+def reading_time(stat, company):
+    when = parse_time(stat.get("time")) if stat and stat.get("time") else None
+    if not when:
+        return ""
+    text = stamp(when, company)
+    if (datetime.now(timezone.utc) - when).total_seconds() > STALE_HOURS * 3600:
+        text += f" - Warning: data {ago(when).replace(' ago', '')} old"
+    return text
+
+
+def sensor_lines(data, company):
     out = []
-    coolant = value(data.get("engineCoolantTemperatureMilliC"))
-    if coolant is not None:
-        out.append(f"Coolant {coolant / 1000 * 9 / 5 + 32:.0f}°F")
-    oil = value(data.get("engineOilPressureKPa"))
-    if oil is not None:
-        out.append(f"Oil {oil * 0.145038:.0f} psi")
-    volts = value(data.get("batteryMilliVolts"))
-    if volts is not None:
-        out.append(f"Battery {volts / 1000:.1f} V")
-    level = value(data.get("defLevelMilliPercent"))
-    if level is not None:
-        out.append(f"DEF {level / 1000:.0f}%")
-    fuel = value(data.get("fuelPercent"))
-    if fuel is not None:
-        out.append(f"Fuel {fuel:.0f}%")
+    for key, show in (
+        ("engineCoolantTemperatureMilliC", lambda v: f"Coolant {v / 1000 * 9 / 5 + 32:.0f}°F"),
+        ("engineOilPressureKPa", lambda v: f"Oil pressure {v * 0.145038:.0f} psi"),
+        ("batteryMilliVolts", lambda v: f"Battery {v / 1000:.1f} V"),
+        ("defLevelMilliPercent", lambda v: f"DEF {v / 1000:.0f}%"),
+        ("fuelPercent", lambda v: f"Fuel {v:.0f}%"),
+    ):
+        stat = data.get(key)
+        if value(stat) is not None:
+            out.append(f"{show(value(stat))} ({reading_time(stat, company)})")
     return out
+
+
+def proprietary(spn):
+    return spn is not None and (520192 <= int(spn) <= 524287 or 516096 <= int(spn) <= 520191)
+
+
+def model_name(model):
+    return model.upper() if len(model) <= 4 else model.title()
+
+
+def truck_line(vehicle):
+    parts = [str(vehicle.get("year") or "").strip(), (vehicle.get("make") or "").strip().title(),
+             model_name((vehicle.get("model") or "").strip())]
+    return " ".join(p for p in parts if p)
+
+
+def fault_lines(index, fault, make):
+    raw = fault["raw"] or {}
+    if fault["protocol"] == "j1939":
+        code = f"SPN {fault['spn']} FMI {fault['fmi']}"
+        what = raw.get("fmiDescription") or ""
+        if not proprietary(fault["spn"]) and raw.get("spnDescription"):
+            what = " / ".join(p for p in [raw.get("spnDescription"), raw.get("fmiDescription")] if p)
+        lines = [f"{index}. {code}" + (f": {what}" if what else "")]
+        if proprietary(fault["spn"]):
+            lines.append(f"   Manufacturer specific ({make or 'truck maker'}), meaning is in their service info")
+        source = raw.get("sourceAddressName")
+        address = raw.get("txId")
+        if source or address is not None:
+            lines.append("   Sent by: " + (source or "unknown module") + (f" (source address {address})" if address is not None else ""))
+        if raw.get("occurrenceCount"):
+            lines.append(f"   Seen {raw['occurrenceCount']} times")
+        return lines
+    lines = [f"{index}. {fault['dtc_code']}" + (f": {fault['description']}" if fault["description"] != fault["dtc_code"] else "")]
+    kind = fault["code_key"].split(":")[1] if ":" in fault["code_key"] else ""
+    if kind:
+        lines.append(f"   OBD-II {kind}")
+    if fault["dtc_code"] and len(fault["dtc_code"]) > 1 and fault["dtc_code"][1] in "123":
+        lines.append(f"   Manufacturer specific ({make or 'truck maker'})")
+    if raw.get("txId") is not None or raw.get("sourceAddressName"):
+        lines.append("   Sent by: " + (raw.get("sourceAddressName") or "module") + (f" (source address {raw['txId']})" if raw.get("txId") is not None else ""))
+    return lines
 
 
 def alerts(unit, companies):
@@ -323,24 +374,29 @@ def alerts(unit, companies):
         return f"Unit {unit}: Samsara did not answer, try again in a minute."
     codes = data.get("faultCodes") or {}
     faults = parse_fault_codes(codes)
+    make = (vehicle.get("make") or "").strip().title()
+    lines = [f"Unit {unit}: " + (f"{len(faults)} fault code" + ("s" if len(faults) != 1 else "") if faults else "no fault codes")]
+    truck = truck_line(vehicle)
+    if truck:
+        lines.append(truck)
+    engine = data.get("engineState")
+    if value(engine):
+        lines.append(f"Engine {ENGINE.get(value(engine), value(engine).lower())} ({reading_time(engine, company)})")
     lamp, _ = lamp_summary((codes.get("j1939") or {}).get("checkEngineLights"))
     if (codes.get("obdii") or {}).get("checkEngineLightIsOn"):
         lamp = "check engine"
-    lines = [f"Unit {unit}: " + (f"{len(faults)} fault code" + ("s" if len(faults) != 1 else "") if faults else "no fault codes")]
+    if codes.get("time"):
+        lines.append(f"Codes read: {reading_time(codes, company)}")
     if lamp:
         lines.append(f"Lights on: {lamp.replace('+', ', ')}")
-    for fault in faults[:8]:
-        code = f"SPN {fault['spn']} FMI {fault['fmi']}" if fault["protocol"] == "j1939" else fault["dtc_code"]
-        text = fault["description"] if fault["description"] != code else ""
-        lines.append(f"{code}" + (f": {text}" if text else ""))
+    for number, fault in enumerate(faults[:8], 1):
+        lines += fault_lines(number, fault, make)
     if len(faults) > 8:
         lines.append(f"and {len(faults) - 8} more")
-    readings = sensor_lines(data)
+    readings = sensor_lines(data, company)
     if readings:
-        lines.append(", ".join(readings))
-    when = parse_time(codes.get("time")) if codes.get("time") else moment
-    if when:
-        lines.append(stamp(when, company))
+        lines.append("")
+        lines += readings
     return "\n".join(lines)
 
 
