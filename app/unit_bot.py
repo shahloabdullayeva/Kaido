@@ -304,7 +304,7 @@ def status(unit, companies):
 
 
 SENSORS = ["faultCodes", "engineCoolantTemperatureMilliC", "engineOilPressureKPa", "batteryMilliVolts",
-           "defLevelMilliPercent", "fuelPercents", "engineStates"]
+           "defLevelMilliPercent", "fuelPercents", "engineStates", "tirePressure"]
 
 
 STALE_HOURS = 12
@@ -380,7 +380,7 @@ def fault_lines(index, fault, make):
 
 FULL = ["engineLoadPercent", "engineRpm", "ambientAirTemperatureMilliC", "barometricPressurePa",
         "intakeManifoldTemperatureMilliC", "ecuSpeedMph", "obdEngineSeconds", "obdOdometerMeters", "gpsOdometerMeters",
-        "fuelConsumedMilliliters", "idlingDurationMilliseconds", "seatbeltDriver", "engineImmobilizer", "tirePressure"]
+        "fuelConsumedMilliliters", "idlingDurationMilliseconds", "seatbeltDriver", "engineImmobilizer"]
 
 
 def full_lines(data, company):
@@ -408,13 +408,19 @@ def full_lines(data, company):
         if value(stat) is None or (key.startswith("intakeManifold") and value(stat) == 0):
             continue
         out.append(f"{show(value(stat))} ({reading_time(stat, company)})")
-    tires = data.get("tirePressure") or {}
-    if isinstance(tires, dict) and tires.get("time"):
-        named = [f"{k.replace('PressureKPa', '')} {v * 0.145038:.0f} psi" for k, v in tires.items()
-                 if k.endswith("KPa") and isinstance(v, (int, float))]
-        if named:
-            out.append("Tires " + ", ".join(named) + f" ({reading_time(tires, company)})")
     return out
+
+
+def tire_line(data, company):
+    tires = data.get("tirePressure") or {}
+    if not isinstance(tires, dict) or not tires.get("time"):
+        return ""
+    named = []
+    for key, val in tires.items():
+        if key.endswith("KPa") and isinstance(val, (int, float)):
+            label = re.sub(r"([A-Z])", r" \1", key.replace("TirePressureKPa", "").replace("PressureKPa", "")).strip().lower()
+            named.append(f"{label} {val * 0.145038:.0f} psi")
+    return ("Tires: " + ", ".join(named) + f" ({reading_time(tires, company)})") if named else ""
 
 
 def alerts(unit, companies, full=False):
@@ -450,6 +456,9 @@ def alerts(unit, companies, full=False):
     if len(faults) > shown:
         lines += ["", f"and {len(faults) - shown} more"]
     readings = sensor_lines(data, company)
+    tire = tire_line(data, company)
+    if tire:
+        readings.append(tire)
     if readings:
         lines.append("")
         lines += readings
