@@ -42,7 +42,7 @@ ROAD_SIDE_SHARE = 0.3
 RECENT_MINUTES = 25
 MIN_RADIUS = 50
 MIN_STOP_MILES = 30
-COLD_C = -15
+COLD_F = -15
 CONFIRM_MINUTES = 20
 CONFIRM_SPAN_MINUTES = 10
 CONFIRM_READINGS = 3
@@ -427,9 +427,9 @@ def card(truck, offer, options, index=0, before=None):
 def cold_line(option):
     from . import weather
     low = weather.low_f(option.get("latitude"), option.get("longitude"))
-    if low is None or weather.to_c(low) > COLD_C:
+    if low is None or low > COLD_F:
         return ""
-    return f"Cold: low {weather.to_c(low):.0f}°C ({low:.0f}°F). Add diesel treat (anti-gel) when you fuel."
+    return f"Cold: low {low:.0f}°F. Add diesel treat (anti-gel) when you fuel."
 
 
 def keyboard(offer_id, options, index=0):
