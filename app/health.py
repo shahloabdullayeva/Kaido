@@ -215,15 +215,21 @@ FAULT_TOPICS = [
     ("charging", {167}, ("alternator", "charging")),
     ("battery", {158, 168}, ("battery",)),
     ("def", {1761, 3031, 3361, 3516, 4364, 4376}, ("diesel exhaust fluid", "def ", "scr ")),
+    ("brakes", {563, 789, 790, 791, 792, 793, 794, 795, 796, 1056, 1057, 1058, 1059, 1060, 1061},
+     ("abs", "brake", "wheel sensor", "wheel speed", "modulator", "air pressure")),
+    ("emissions", {3216, 3226, 3251, 3719, 3936, 4094, 5246, 5319, 3242, 3246, 4766},
+     ("nox", "aftertreatment", "particulate", "dpf", "doc ", "egr", "exhaust gas")),
+    ("transmission", {177, 191, 523, 524, 525}, ("transmission", "clutch", "shift", "gear")),
 ]
 TOPIC_TITLES = {"tires": "Tire pressure", "coolant": "Engine temperature", "oil": "Oil pressure",
-                "charging": "Charging", "battery": "Battery", "def": "DEF"}
+                "charging": "Charging", "battery": "Battery", "def": "DEF", "brakes": "Brakes and ABS",
+                "emissions": "Emissions and aftertreatment", "transmission": "Transmission"}
 
 
 def fault_topic(fault):
     text = (fault.get("description") or "").lower() + " "
     for topic, spns, words in FAULT_TOPICS:
-        if fault.get("spn") in spns or any(word in text for word in words):
+        if fault.get("spn") in spns or any(re.search(rf"\b{re.escape(word.strip())}\b", text) for word in words):
             return topic
     return None
 
