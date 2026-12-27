@@ -1201,9 +1201,13 @@ It answers per unit from a live Samsara call:
 
 Two more commands, same tag:
 
-- `@<unit bot> status 4207` (or `/status 4207`): moving with speed and direction, stopped with engine running, or parked
+In a group, `status` and `alerts` take no unit: they answer only for that group's truck (the truck linked to the group in
+Kaido, else the first number in the group title, "#1323 C/D ..."), so one driver never sees another truck. A unit typed
+after them in a group is ignored. In a private chat they need the unit.
+
+- `@<unit bot> status` (or `/status`): moving with speed and direction, stopped with engine running, or parked
   with engine off; address, odometer, the exact time of the reading in the company time zone, and a map link.
-- `@<unit bot> alerts 4207` (or `/alerts`, `codes`, `faults`): warning lights, fault codes (J1939 SPN/FMI and OBD-II)
+- `@<unit bot> alerts` (or `/alerts`, `codes`, `faults`): warning lights, fault codes (J1939 SPN/FMI and OBD-II)
   and the last sensor readings: coolant °F, oil psi, battery V, DEF %, fuel %.
 
 Units are matched on the first token with a digit in the Samsara vehicle name, leading zeros ignored (003 = 3).

@@ -19,7 +19,7 @@ MAX_UNITS = 10
 COMPASS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
 
 NO_ACCESS = "You don't have access to this bot. Ask the office to add your Telegram username in Kaido."
-HOW = "Tag me with a unit: @{bot} 4207\n@{bot} status 4207 for location and mileage\n@{bot} alerts 4207 for codes and sensors"
+HOW = "Tag me with a unit: @{bot} 4207\nIn a truck group: @{bot} status, @{bot} alerts"
 
 _vehicles = {}
 
@@ -317,6 +317,14 @@ def addressed(message, me):
     return (replied.get("username") or "").lower() == me.lower()
 
 
+def group_unit(chat, companies):
+    linked = one("select unit_number from trucks where telegram_chat_id = %s and company_id = any(%s) order by id limit 1",
+                 (int(chat["id"]), [c["id"] for c in companies]))
+    if linked:
+        return name_unit(linked["unit_number"]) or linked["unit_number"]
+    return name_unit(chat.get("title") or "")
+
+
 def command(text):
     words = re.sub(r"@\w+", " ", (text or "").lower()).replace("/", " ").split()
     if any(w in ("status", "where", "location") for w in words):
@@ -336,15 +344,23 @@ def handle(message):
         log.info("no access: %s (%s)", message["from"].get("username"), message["from"].get("id"))
         reply(message, NO_ACCESS)
         return
-    units = wanted_units(text, me)
-    if not units:
-        reply(message, HOW.format(bot=me))
-        return
     companies = companies_for(user)
     if not companies:
         reply(message, "Your company has no Samsara connected in Kaido.")
         return
     mode = command(text)
+    private = message["chat"].get("type") == "private"
+    if mode in ("status", "alerts") and not private:
+        unit = group_unit(message["chat"], companies)
+        if not unit:
+            reply(message, "This group is not linked to a truck.")
+            return
+        units = [unit]
+    else:
+        units = wanted_units(text, me)
+    if not units:
+        reply(message, HOW.format(bot=me))
+        return
     log.info("%s asked %s %s", user["email"], mode, ",".join(units))
     if mode == "status":
         reply(message, "\n\n".join(status(unit, companies) for unit in units))
