@@ -568,6 +568,7 @@ def link_alerts(chat, user):
     if not companies:
         return False
     seen(chat)
+    execute("update bot_groups set muted = false, fuel_only = false where chat_id = %s", (int(chat["id"]),))
     for company in companies:
         execute("""insert into alert_groups (company_id, chat_id, linked_by) values (%s, %s, %s)
                    on conflict (company_id) do update set chat_id = excluded.chat_id, linked_by = excluded.linked_by,
