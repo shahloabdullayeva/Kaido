@@ -239,8 +239,8 @@
   [data-style="modern"] th, [data-style="modern"] td { padding: 9px 12px; }
 }
 
-.panel.map-first #fleet-map { height: 460px; }
-[data-style="modern"] .panel.map-first #fleet-map { height: 480px; margin: 0; border: 0; border-radius: 0; }
+.panel.map-first #fleet-map { height: 72vh; min-height: 560px; }
+[data-style="modern"] .panel.map-first #fleet-map { height: 72vh; min-height: 560px; margin: 0; border: 0; border-radius: 0; }
 [data-style="modern"] .panel.map-first .map-legend { padding: 12px 18px; margin: 0; border-top: 1px solid var(--line-soft); }
 [data-style="modern"] .leaflet-container { font-family: var(--sans); background: var(--shade); }
 [data-style="modern"] .leaflet-bar { border: 1px solid var(--line) !important; border-radius: 4px; box-shadow: var(--shadow) !important; }
@@ -254,7 +254,7 @@
 [data-style="modern"] .leaflet-control-attribution { background: color-mix(in srgb, var(--paper) 85%, transparent) !important; color: var(--muted); }
 [data-style="modern"] .leaflet-control-attribution a { color: var(--muted); }
 [data-style="modern"] .map-popup-unit { font-family: var(--serif); }
-@media (max-width: 640px) { .panel.map-first #fleet-map, [data-style="modern"] .panel.map-first #fleet-map { height: 340px; } }
+@media (max-width: 640px) { .panel.map-first #fleet-map, [data-style="modern"] .panel.map-first #fleet-map { height: 60vh; min-height: 360px; } }
 [data-style="modern"] td { white-space: normal; }
 [data-style="modern"] td.right, [data-style="modern"] td.nowrap, [data-style="modern"] td .badge, [data-style="modern"] td .mono { white-space: nowrap; }
 [data-style="modern"] td:last-child { white-space: nowrap; }

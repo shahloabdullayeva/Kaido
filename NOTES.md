@@ -423,3 +423,4 @@ rather than an empty map.
 - 28 Dec 2026: fault topic also comes from the module that sent the code (sourceAddressName) and from lost-communication SPNs 2000-2253 (SA 11 brakes, 3 transmission, 61/85 aftertreatment).
 - 28 Dec 2026: weekly fleet fuel report now also goes as a PDF (Fuel-report-<company>-<week>.pdf) after the image, in the Fuel reports topic or to admins.
 - 28 Dec 2026: fleet fuel report waits until every fill of the week is checked; "Saved with Kaido" tile (followed fuel locations only) replaces the mpg tile (mpg moved under gallons); missed-opportunities panel shows the week total; no-discount count includes fills with no discount value. Missed savings only count cheaper stops within 150 mi of the fill (MISSED_MAX_MILES); 92 older misses rechecked.
+- 28 Dec 2026: dashboard fleet map taller (72vh, min 560px; phones 60vh).
