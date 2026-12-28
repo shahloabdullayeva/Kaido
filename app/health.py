@@ -226,8 +226,20 @@ TOPIC_TITLES = {"tires": "Tire pressure", "coolant": "Engine temperature", "oil"
                 "emissions": "Emissions and aftertreatment", "transmission": "Transmission"}
 
 
+LOST_MODULES = {3: "transmission", 11: "brakes", 61: "emissions", 85: "emissions"}
+SOURCE_TOPICS = (("brakes", ("brake", "abs")), ("transmission", ("transmission", "retarder")),
+                 ("emissions", ("aftertreatment",)), ("tires", ("tire",)))
+
+
 def fault_topic(fault):
     text = (fault.get("description") or "").lower() + " "
+    source = ((fault.get("raw") or {}).get("sourceAddressName") or "").lower()
+    spn = fault.get("spn") or 0
+    if 2000 <= spn <= 2253 and spn - 2000 in LOST_MODULES:
+        return LOST_MODULES[spn - 2000]
+    for topic, words in SOURCE_TOPICS:
+        if any(re.search(rf"\b{word}", source) for word in words):
+            return topic
     for topic, spns, words in FAULT_TOPICS:
         if fault.get("spn") in spns or any(re.search(rf"\b{re.escape(word.strip())}\b", text) for word in words):
             return topic
