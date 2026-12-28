@@ -760,7 +760,7 @@ the previous Monday–Sunday:
   average price against pump, discounts, missed savings, mpg, suggestions taken, 8-week spend,
   drivers ranked by missed savings, and the three biggest missed opportunities.
 
-The fleet card is sent as an image and then as a PDF of the same card.
+The fleet card is sent as an image and then as a PDF of the same card, only once every fill of the week has been checked. It shows "Saved with Kaido" (savings on fuel locations the driver used) and the week's missed total. A missed saving counts only a cheaper stop within 150 mi of the fill.
 `manage.py fuel-report --company NAME --dry-run --force` writes the fleet card to `logs/`
 without sending anything.
 

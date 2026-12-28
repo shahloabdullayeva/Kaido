@@ -19,6 +19,7 @@ PRICE_OLD_DAYS = 90
 COMPARE_DAYS = 3
 COMPARE_MILES = 30
 ROUTE_MILES = 3
+MISSED_MAX_MILES = 150
 MIN_MISSED_PPU = 0.03
 NEEDS = {
     "parking": "Truck parking",
@@ -462,6 +463,7 @@ def analyse(company_id=None, recheck=False):
         else:
             for station in candidates:
                 station["miles"] = haversine(entry["latitude"], entry["longitude"], station["latitude"], station["longitude"])
+            candidates = [c for c in candidates if c["miles"] <= MISSED_MAX_MILES]
         ids = {s["id"] for s in candidates} - {entry["station_id"]}
         prices = latest_prices(entry["company_id"], ids, when, COMPARE_DAYS, COMPARE_DAYS)
         best = None

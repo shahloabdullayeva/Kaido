@@ -60,7 +60,8 @@ def totals(company_id, begin, end, where="true", params=()):
                    coalesce(sum(f.total) filter (where f.fuel_type = 'def'), 0) as def_spend,
                    coalesce(sum(f.discount_ppu * f.gallons) filter (where f.fuel_type = 'diesel'), 0) as discount,
                    coalesce(sum(f.missed_usd) filter (where f.fuel_type = 'diesel'), 0) as missed,
-                   count(*) filter (where f.fuel_type = 'diesel' and f.discount_ppu < 0.01) as no_discount,
+                   count(*) filter (where f.fuel_type = 'diesel' and coalesce(f.discount_ppu, 0) < 0.01) as no_discount,
+                   count(*) filter (where f.fuel_type = 'diesel' and f.missed_usd > 0) as missed_fills,
                    coalesce(sum(f.retail_ppu * f.gallons) filter (where f.fuel_type = 'diesel'), 0) as retail_spend
             from fuel_transactions f
             where f.company_id = %s and f.purchased_at >= %s and f.purchased_at < %s and {where}""",
@@ -78,7 +79,7 @@ def offers(company_id, begin, end, where="true", params=()):
                    count(*) filter (where o.chosen_station_id is not null) as accepted,
                    count(*) filter (where o.skip_reason is not null) as skipped,
                    count(*) filter (where o.followed) as followed,
-                   coalesce(sum(o.saved_usd) filter (where o.saved_usd > 0), 0) as saved
+                   coalesce(sum(o.saved_usd) filter (where o.followed and o.saved_usd > 0), 0) as saved
             from fuel_offers o where o.company_id = %s and o.created_at >= %s and o.created_at < %s and {where}""",
         (company_id, begin, end) + tuple(params),
     )
@@ -151,7 +152,7 @@ def fleet_data(company, begin, end):
                   count(*) as fills, sum(f.gallons) as gallons, sum(f.total) as spend,
                   sum(f.total) / nullif(sum(f.gallons), 0) as avg,
                   coalesce(sum(f.missed_usd), 0) as missed, coalesce(sum(f.discount_ppu * f.gallons), 0) as discount,
-                  count(*) filter (where f.discount_ppu < 0.01) as no_discount
+                  count(*) filter (where coalesce(f.discount_ppu, 0) < 0.01) as no_discount
            from fuel_transactions f join trucks t on t.id = f.truck_id left join drivers d on d.id = f.driver_id
            where f.company_id = %s and f.fuel_type = 'diesel' and f.purchased_at >= %s and f.purchased_at < %s
            group by 1 order by missed desc, spend desc""",
@@ -360,7 +361,8 @@ def render_fleet(data, start):
     sent = int(asks["sent"] or 0)
     tiles = [
         ("Diesel spend", money(week["spend"]), change, MUTED, INK),
-        ("Gallons", f"{float(week['gallons']):,.0f}", f"{int(week['fills'])} fills", MUTED, INK),
+        ("Gallons", f"{float(week['gallons']):,.0f}",
+         f"{int(week['fills'])} fills" + (f" · {data['mpg']:.1f} mpg" if data["mpg"] else ""), MUTED, INK),
         ("Avg price / gal", money(week["avg"], True) if week["avg"] else "—",
          f"pump {money(week['avg_retail'], True)}" if week["avg_retail"] else None, MUTED, INK),
         ("Discounts", money(week["discount"]),
@@ -368,8 +370,9 @@ def render_fleet(data, start):
          else ("every fill discounted" if week["fills"] else None), MUTED, AQUA),
         ("Missed savings", money(week["missed"]), "cheaper stop nearby" if float(week["missed"] or 0) else None,
          ORANGE, ORANGE if float(week["missed"] or 0) else INK),
-        ("Fleet mpg", f"{data['mpg']:.1f}" if data["mpg"] else "—",
-         f"{int(asks['accepted'] or 0)} of {sent} suggestions taken" if sent else "no suggestions sent", MUTED, INK),
+        ("Saved with Kaido", money(asks["saved"]),
+         f"{int(asks['followed'] or 0)} of {sent} fuel locations used" if sent else "no fuel locations sent", MUTED,
+         AQUA if float(asks["saved"] or 0) else INK),
     ]
     for index, (label, value, note, note_fill, value_fill) in enumerate(tiles):
         col, row = index % 3, index // 3
@@ -404,7 +407,9 @@ def render_fleet(data, start):
     if misses:
         height = 76 + 100 * len(misses)
         canvas.panel([56, top, WIDTH - 56, top + height])
-        canvas.text((84, top + 24), "BIGGEST MISSED OPPORTUNITIES", 22, True, MUTED)
+        count = int(data["week"]["missed_fills"] or 0)
+        canvas.text((84, top + 24), f"BIGGEST MISSED OPPORTUNITIES · {money(data['week']['missed'])} TOTAL ON {count} FILL{'' if count == 1 else 'S'}",
+                    22, True, MUTED)
         y = top + 70
         for miss in misses:
             line = f"Unit {unit_label(miss['unit_number'])} · {person(miss['who']) or 'driver'} · " \
@@ -439,7 +444,8 @@ def fleet_caption(data, start):
     lines = [f"<b>Fleet fuel — {escape(data['company']['name'])}</b> ({start:%d %b}–{start + timedelta(days=6):%d %b})",
              (f"{money(week['spend'])} on {float(week['gallons']):,.0f} gal · avg {money(week['avg'], True)}/gal"
               if week["avg"] else "No diesel purchases last week."),
-             f"Discounts {money(week['discount'])} · missed savings <b>{money(week['missed'])}</b>"]
+             f"Discounts {money(week['discount'])} · missed savings <b>{money(week['missed'])}</b>",
+             f"Saved with Kaido <b>{money(data['offers']['saved'])}</b>"]
     if week["no_discount"]:
         lines.append(f"{int(week['no_discount'])} fill(s) had no network discount")
     return "\n".join(lines)
@@ -495,8 +501,15 @@ def pdf_name(company, start):
     return f"Fuel-report-{name}-{start:%Y-%m-%d}.pdf"
 
 
+def unchecked(company_id, begin, end):
+    return one("""select count(*) as n from fuel_transactions where company_id = %s and fuel_type = 'diesel'
+                    and purchased_at >= %s and purchased_at < %s and checked_at is null""", (company_id, begin, end))["n"]
+
+
 def send_fleet(company, force=False, start_day=None, to=None):
     start, begin, end = week_bounds(company, start_day)
+    if unchecked(company["id"], begin, end):
+        return 0
     data = fleet_data(company, begin, end)
     png = render_fleet(data, start)
     caption = fleet_caption(data, start)
