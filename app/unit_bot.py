@@ -573,7 +573,7 @@ def link_alerts(chat, user):
         execute("""insert into alert_groups (company_id, chat_id, linked_by) values (%s, %s, %s)
                    on conflict (company_id) do update set chat_id = excluded.chat_id, linked_by = excluded.linked_by,
                      linked_at = now(), backfilled_at = null""", (company["id"], chat["id"], user["id"]))
-    telegram._tokens.pop(int(chat["id"]), None)
+    telegram._group_tokens.pop(int(chat["id"]), None)
     made = alert_group.ensure_topics(chat["id"]) if chat.get("is_forum") else 0
     names = ", ".join(c["name"] for c in companies)
     telegram.send(chat["id"], f"Alerts for {names} now come here.")
@@ -615,7 +615,7 @@ def link_truck(chat, unit, companies):
     seen(chat)
     if not owner_title(chat.get("title")):
         execute("update bot_groups set muted = false where chat_id = %s", (int(chat["id"]),))
-    telegram._tokens.pop(int(chat["id"]), None)
+    telegram._group_tokens.pop(int(chat["id"]), None)
     log.info("linked group %s (%s) to truck %s", chat.get("title"), chat["id"], trucks[0]["unit_number"])
     return True
 

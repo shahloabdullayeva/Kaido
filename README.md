@@ -129,6 +129,7 @@ No build step, no frontend framework. Shell scripts in `bin/` run it.
 New people get their password over Telegram: when someone added with a Telegram username presses Start in
 @kaidofleet_bot and has never signed in, the bot links them and sends a fresh temporary password with the sign-in link
 and their email (a new one each time until their first sign-in). Nothing is stored in plain text.
+`<PREFIX>_BOT_GROUPS=1` sends a company's group messages (fuel locations, alerts) through that bot in groups where it is a member, and through @kaidofleet_bot elsewhere (BOOKIT: @kaidobookitbot).
 People whose companies all have their own bot (Nigsam: @kaidonigsambot) do this in that bot instead, and their sign-in
 codes and password resets also come from it (`onboarding.company_bot`, `telegram.token_for`); @kaidofleet_bot ignores them.
 

@@ -1,5 +1,6 @@
 import contextvars
 import json
+import time
 
 import requests
 
@@ -20,10 +21,14 @@ _tokens = {}
 OVERRIDE = contextvars.ContextVar("bot_token", default=None)
 
 
+_group_tokens = {}
+GROUP_TOKEN_SECONDS = 600
+
+
 def token_for(chat_id):
     if OVERRIDE.get():
         return OVERRIDE.get()
-    if not config.COMPANY_BOT_TOKENS or not chat_id:
+    if not (config.COMPANY_BOT_TOKENS or config.GROUP_BOT_TOKENS) or not chat_id:
         return config.TELEGRAM_BOT_TOKEN
     try:
         key = int(chat_id)
@@ -37,12 +42,29 @@ def token_for(chat_id):
             bot = company_bot(user["id"]) if user else None
             _tokens[key] = bot["token"] if bot else None
         return _tokens[key] or config.TELEGRAM_BOT_TOKEN
-    if key not in _tokens:
+    cached = _group_tokens.get(key)
+    if not cached or time.time() - cached[1] > GROUP_TOKEN_SECONDS:
         from .db import one
         row = one("select company_id from alert_groups where chat_id = %s", (key,)) or one(
             "select company_id from trucks where telegram_chat_id = %s order by id limit 1", (key,))
-        _tokens[key] = config.COMPANY_BOT_TOKENS.get(row["company_id"]) if row else None
-    return _tokens[key] or config.TELEGRAM_BOT_TOKEN
+        token = None
+        if row:
+            token = config.COMPANY_BOT_TOKENS.get(row["company_id"])
+            if not token and config.GROUP_BOT_TOKENS.get(row["company_id"]):
+                token = config.GROUP_BOT_TOKENS[row["company_id"]] if member(config.GROUP_BOT_TOKENS[row["company_id"]], key) else None
+        cached = (token, time.time())
+        _group_tokens[key] = cached
+    return cached[0] or config.TELEGRAM_BOT_TOKEN
+
+
+def member(token, chat_id):
+    try:
+        response = requests.get(f"https://api.telegram.org/bot{token}/getChatMember",
+                                params={"chat_id": chat_id, "user_id": token.split(":")[0]}, timeout=10)
+        status = ((response.json().get("result") or {}).get("status")) if response.ok else None
+    except (requests.RequestException, ValueError):
+        return False
+    return status in ("member", "administrator", "creator")
 
 
 def enabled():
