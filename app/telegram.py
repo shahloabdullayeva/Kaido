@@ -185,6 +185,15 @@ def send_photo(chat_id, png, caption=None, **extra):
     return call("sendPhoto", payload, files={"photo": ("report.png", png, "image/png")})
 
 
+def send_document(chat_id, data, filename, caption=None, **extra):
+    if not chat_id:
+        return {"ok": False, "reason": "no_chat_id"}
+    payload = {"chat_id": chat_id, "parse_mode": "HTML", **extra}
+    if caption:
+        payload["caption"] = caption[:1024]
+    return call("sendDocument", payload, files={"document": (filename, data, "application/pdf")})
+
+
 def send_video(chat_id, video, caption=None, **extra):
     if not chat_id:
         return {"ok": False, "reason": "no_chat_id"}

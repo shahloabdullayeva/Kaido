@@ -1,3 +1,4 @@
+import re
 import io
 from datetime import datetime, time, timedelta
 from html import escape
@@ -9,7 +10,7 @@ from .fuel import person, unit_label
 from .db import execute, one, rows
 from .logs import get
 from .reminders import zone_for
-from .telegram import send, send_photo
+from .telegram import send, send_document, send_photo
 
 log = get("fuel-report")
 
@@ -481,14 +482,29 @@ def managers(company_id):
     )
 
 
+def pdf_of(png):
+    from io import BytesIO
+    from PIL import Image
+    out = BytesIO()
+    Image.open(BytesIO(png)).convert("RGB").save(out, "PDF", resolution=150)
+    return out.getvalue()
+
+
+def pdf_name(company, start):
+    name = re.sub(r"[^A-Za-z0-9]+", "-", company["name"]).strip("-")
+    return f"Fuel-report-{name}-{start:%Y-%m-%d}.pdf"
+
+
 def send_fleet(company, force=False, start_day=None, to=None):
     start, begin, end = week_bounds(company, start_day)
     data = fleet_data(company, begin, end)
     png = render_fleet(data, start)
     caption = fleet_caption(data, start)
-    from .alert_group import office_photo
+    from .alert_group import office_pdf, office_photo
     if to is None and (force or not already(company["id"], "fleet", 0, start)):
         result = office_photo(company["id"], "fuel_reports", png, caption)
+        if result is not None and result.get("ok"):
+            office_pdf(company["id"], "fuel_reports", pdf_name(company, start), pdf_of(png))
         if result is not None:
             mark(company["id"], "fleet", 0, start, bool(result.get("ok")))
             return int(bool(result.get("ok")))
@@ -497,6 +513,8 @@ def send_fleet(company, force=False, start_day=None, to=None):
         if not force and already(company["id"], "fleet", user["id"], start):
             continue
         ok = bool(send_photo(user["telegram_chat_id"], png, caption).get("ok"))
+        if ok:
+            send_document(user["telegram_chat_id"], pdf_of(png), pdf_name(company, start))
         if not force:
             mark(company["id"], "fleet", user["id"], start, ok)
         sent += ok

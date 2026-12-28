@@ -7,7 +7,7 @@ from pathlib import Path
 
 from .db import execute, one, rows
 from .logs import get
-from .telegram import call, send, send_photo, send_video
+from .telegram import call, send, send_document, send_photo, send_video
 
 log = get("alert-group")
 
@@ -125,7 +125,9 @@ def lost_thread(result):
     return "thread not found" in reason or "topic_deleted" in reason or "topic deleted" in reason
 
 
-def deliver(chat_id, text, png=None, video=None, **extra):
+def deliver(chat_id, text, png=None, video=None, pdf=None, **extra):
+    if pdf is not None:
+        return send_document(chat_id, pdf[1], pdf[0], text, **extra)
     if video is not None:
         return send_video(chat_id, video, text, **extra)
     if png is not None:
@@ -133,15 +135,15 @@ def deliver(chat_id, text, png=None, video=None, **extra):
     return send(chat_id, text, **extra)
 
 
-def post(chat_id, topic, text, png=None, video=None):
+def post(chat_id, topic, text, png=None, video=None, pdf=None):
     from .bot_groups import is_forum
     if not is_forum(chat_id):
-        return deliver(chat_id, text, png, video)
+        return deliver(chat_id, text, png, video, pdf)
     for fresh in (False, True):
         thread = thread_of(chat_id, topic, fresh)
         if not thread:
-            return deliver(chat_id, text, png, video)
-        result = deliver(chat_id, text, png, video, message_thread_id=thread)
+            return deliver(chat_id, text, png, video, pdf)
+        result = deliver(chat_id, text, png, video, pdf, message_thread_id=thread)
         if result.get("ok") or not lost_thread(result):
             return result
     return result
@@ -159,6 +161,11 @@ def office(company_id, topic, text, admins_only=False, fallback=None):
 def office_photo(company_id, topic, png, caption):
     chat = chat_of(company_id)
     return post(chat, topic, caption, png) if chat else None
+
+
+def office_pdf(company_id, topic, filename, data, caption=None):
+    chat = chat_of(company_id)
+    return post(chat, topic, caption, pdf=(filename, data)) if chat else None
 
 
 def office_video(company_id, topic, video, caption):

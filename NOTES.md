@@ -421,3 +421,4 @@ rather than an empty map.
 - 27 Dec 2026 (her rule: "kaido fleet bot shouldn't deal with any passwords if nigsam"): Nigsam-only users link, get their temporary password, sign-in codes and resets through @kaidonigsambot.
 - 27 Dec 2026 (her rule, "it has to be topic specific i told you many times"): new topics Brakes and ABS, Emissions and aftertreatment, Transmission; fault codes routed by SPN or whole-word keywords; only codes that match nothing go to Check engine.
 - 28 Dec 2026: fault topic also comes from the module that sent the code (sourceAddressName) and from lost-communication SPNs 2000-2253 (SA 11 brakes, 3 transmission, 61/85 aftertreatment).
+- 28 Dec 2026: weekly fleet fuel report now also goes as a PDF (Fuel-report-<company>-<week>.pdf) after the image, in the Fuel reports topic or to admins.

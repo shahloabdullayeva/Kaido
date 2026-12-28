@@ -760,6 +760,7 @@ the previous Monday–Sunday:
   average price against pump, discounts, missed savings, mpg, suggestions taken, 8-week spend,
   drivers ranked by missed savings, and the three biggest missed opportunities.
 
+The fleet card is sent as an image and then as a PDF of the same card.
 `manage.py fuel-report --company NAME --dry-run --force` writes the fleet card to `logs/`
 without sending anything.
 
