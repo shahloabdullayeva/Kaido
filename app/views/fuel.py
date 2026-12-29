@@ -673,8 +673,9 @@ def settings():
     )
     company = one("select * from companies where id = %s", (g.company["id"],))
     from .. import bot_groups
-    groups = bot_groups.every_group() if g.session["platform_role"] else []
     from ..config import config as app_config
+    groups = bot_groups.every_group(g.company["id"], g.company["id"] not in app_config.COMPANY_BOT_TOKENS) \
+        if g.session["platform_role"] else []
     held_all = bool(app_config.TEST_GROUPS)
     test_groups = set(app_config.TEST_GROUPS or [])
     units = rows("""select id, unit_number from trucks where company_id = %s and status not in ('sold', 'archived')

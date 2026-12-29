@@ -46,6 +46,7 @@ COLD_F = -15
 CONFIRM_MINUTES = 20
 CONFIRM_SPAN_MINUTES = 10
 CONFIRM_READINGS = 3
+MOVING_MPH = 5
 NUMBERS = ["1.", "2.", "3.", "4.", "5.", "6."]
 SKIP_REASONS = [
     ("busy", "Already fueling"),
@@ -519,10 +520,12 @@ def on_hold(truck):
 def confirmed_low(truck, threshold):
     readings = rows(
         """select fuel_percent, recorded_at from truck_positions where truck_id = %s and fuel_percent is not null
-             and recorded_at > now() - make_interval(mins => %s) order by recorded_at""",
-        (truck["id"], CONFIRM_MINUTES),
+             and speed_mph > %s and recorded_at > now() - make_interval(mins => %s) order by recorded_at""",
+        (truck["id"], MOVING_MPH, CONFIRM_MINUTES),
     )
-    if len(readings) < CONFIRM_READINGS:
+    if float(truck.get("speed_mph") or 0) <= MOVING_MPH or len(readings) < CONFIRM_READINGS:
+        return False
+    if float(readings[-1]["fuel_percent"]) > float(readings[0]["fuel_percent"]):
         return False
     if (readings[-1]["recorded_at"] - readings[0]["recorded_at"]) < timedelta(minutes=CONFIRM_SPAN_MINUTES):
         return False

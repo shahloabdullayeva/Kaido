@@ -215,8 +215,8 @@ def quiet_link(chat):
     return None
 
 
-def every_group():
-    return rows(
+def every_group(company_id, include_unlinked=True):
+    found = rows(
         """select b.*, t.id as truck_id, t.unit_number, tc.name as truck_company,
                   (select string_agg(c.name, ', ' order by c.name) from alert_groups a join companies c on c.id = a.company_id
                     where a.chat_id = b.chat_id) as alerts_for
@@ -224,10 +224,15 @@ def every_group():
            left join trucks t on t.telegram_chat_id = b.chat_id
            left join companies tc on tc.id = t.company_id
            where b.status = any(%s)
+             and (t.company_id = %s
+                  or exists (select 1 from alert_groups a where a.chat_id = b.chat_id and a.company_id = %s)
+                  or (%s and t.id is null and not exists (select 1 from alert_groups a where a.chat_id = b.chat_id)))
            order by (t.id is null and not exists (select 1 from alert_groups a where a.chat_id = b.chat_id)) desc,
                     lower(coalesce(b.title, ''))""",
-        (list(LIVE),),
+        (list(LIVE), company_id, company_id, include_unlinked),
     )
+    return [group for group in found if group["truck_id"] or group["alerts_for"]
+            or truck_matches(group.get("title"), [company_id])]
 
 
 def unlinked():
