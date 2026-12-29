@@ -433,3 +433,6 @@ rather than an empty map.
 
 ## AI cost log counts prompt cache (30 Dec 2026)
 - `advisor._remember` and `_cost` now include cache writes (1.25x input) and cache reads (0.05x on Sonnet/Opus 5.5, else 0.1x); before, only uncached input was counted, so the admin chat and helper (both use cache_control) were under-recorded.
+
+## Load status updater deleted (30 Dec 2026)
+- Her ask: delete the updater bot and log out permanently. The Telethon session was logged out (log_out returned true), then `.updater_session`, `.updater_login`, `logs/updater.log`, the kaido-updater service, `app/updater.py`, the `updater` and `updater-login` commands, `UPDATER_PHOTO_MODEL` and the `UPDATER_*` lines in .env were removed.

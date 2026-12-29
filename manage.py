@@ -206,16 +206,6 @@ def cmd_unit_bot(args):
     return unit_bot.run(args.prefix)
 
 
-def cmd_updater(args):
-    from app import updater
-    updater.run()
-
-
-def cmd_updater_login(args):
-    from app import updater
-    updater.login(args.phone, args.code, args.password)
-
-
 def cmd_helper_login(args):
     from app import helper
     helper.login(args.phone, args.code, args.password)
@@ -1045,12 +1035,6 @@ def main():
     ubot = sub.add_parser("unit-bot", help="run the unit bot: tag it with a unit to see if it is connected to Samsara")
     ubot.add_argument("--prefix", default="UNIT_BOT", help="env prefix: <PREFIX>_TOKEN, _USERNAME, _COMPANIES")
     ubot.set_defaults(func=cmd_unit_bot)
-    sub.add_parser("updater", help="post load status updates from the updater Telegram account").set_defaults(func=cmd_updater)
-    ulogin = sub.add_parser("updater-login", help="log the updater account into Telegram: QR code, or --phone then --code")
-    ulogin.add_argument("--phone")
-    ulogin.add_argument("--code")
-    ulogin.add_argument("--password")
-    ulogin.set_defaults(func=cmd_updater_login)
 
     demo = sub.add_parser("demo", help="add sample trucks, drivers, fuel and a breakdown")
     demo.add_argument("--company", required=True)

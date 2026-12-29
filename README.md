@@ -1169,40 +1169,9 @@ Her writing style lives in `.helper_style` (mode 600, not in git, since it quote
 The session is stored in `.helper_session` (mode 600, not in git). Telegram > Devices shows it as `HELPER_DEVICE` (default "Rocky Linux Server", with the version from /etc/os-release); the app name next to it is the title of the my.telegram.org app behind `HELPER_API_ID`. `HELPER_API_ID`/`HELPER_API_HASH` are her
 my.telegram.org app keys. Log: `logs/helper.log`.
 
-## Load status updater (updater account)
+## Load status updater
 
-`app/updater.py` runs on Leo's Telegram account ("Leo | Update Department", Telethon, session `.updater_session`, not in git)
-in the groups in `UPDATER_GROUPS` (`chat_id:unit` pairs; the unit is looked up in company `UPDATER_COMPANY`, 5 = DFK, because
-most of these groups are not linked to Kaido trucks). Nothing is posted on its own: Leo writes `send 109` (or
-`send 109 714`, `send all` for every loaded truck) in his Saved Messages and it posts this in that group:
-
-    Status update on the load
-    We are on the way to delivery
-    ETA: 12/13 12:16 PM PST, on time        (no appointment: just the time; late: "We might be a bit late, ETA: ...")
-    Current location: <Samsara location>
-
-Pictures posted in a group are sorted by `UPDATER_PHOTO_MODEL` (Haiku 5.5 by default, to keep cost down) into load / BOL / other (`read_picture`); a group with no known load is scanned back up to 60 days and 20 pictures; text load posts go
-through `trips.parse_load`. Every load is queued (`helper_settings` key `updater:<chat id>`, up to 5, 7 days). A load becomes
-active only once it is picked up: a BOL follows it in the group (a BOL picture, or a photo/file whose caption or file
-name says BOL), a plain message says so ("loaded", "picked up", "PU done", "left shipper", "rolling to ..."; questions and
-"not/yet/still/waiting" are ignored), or Samsara saw the truck within 1.5 mi of the pickup and then 3+ mi away (live, or from `truck_positions` history since
-the load was posted, checked every 30 min). A BOL posted more than 2 h before the pickup appointment is the previous
-load's and is ignored. Leo's own load posts (Ditat screenshots) are read; his "Status update" messages are not. Proof for a
-later load closes the earlier ones. No updates before pickup, so never "on the way to pickup". A delivery
-counts as done when the truck was within 1.5 mi (checked every 5 min), 12 h after its appointment, or when the truck is
-50+ mi closer to the next stop. ETA is the OSRM truck drive time plus a 30 min break and a 10 h rest for every 11 h of driving, checked
-against the delivery appointment. Group messages are only read when Leo asks, to keep AI cost down: `send 109` first writes "Checking #109 ..." in his Saved
-Messages, reads the group's messages since the last check (or, with no open load, searches back newest first up to 60 days
-and 20 pictures for the last load, skipping the driver's own photos until a load is found, then reading forward to the pickup
-proof), then posts and edits that note to "Sent to ..." or "Not sent: <reason>" (stale Samsara 2 h+, not picked up, no
-load). Only the Samsara pickup/arrival check runs on its own (every 5 min, no AI). `list` shows each group's open loads and last
-send, `help` the commands. PDF rate cons are read too. Commands work as soon as it starts; a command sent while it
-was down is answered on start if under 15 min old (`updater-flag:last-command` holds the last one handled). Word order is
-free (`1300 send`).
-Log: `logs/updater.log`.
-
-    venv/bin/python manage.py updater-login --phone +1XXXXXXXXXX     # then --code 12345, add --password if two-step is on
-    systemctl enable --now kaido-updater        # deploy/kaido-updater.service
+Deleted on 30 Dec 2026: the service, code and Telegram session are gone, and the account was logged out.
 
 ## Unit bot (Samsara check)
 
