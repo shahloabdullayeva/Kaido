@@ -429,3 +429,4 @@ rather than an empty map.
 
 ## AI cost cuts (30 Dec 2026)
 - Her ask: save on API cost. Helper default model Opus 5.5 to Sonnet 5.5; PTI and walkaround photo checks Sonnet 5.5 to Haiku 5.5 (`AI_PHOTO_MODEL`); admin chat keeps 4 past turns (was 12), 6 tool steps (was 12), 1500 output tokens (was 4000); daily cap back on: `over_budget` is true once today's `ai_usage` reaches `AI_DAILY_USD` (0.20), and the helper now checks it too. The admin chat says "Today's AI limit ... is used up" for the cap and "credit has run out" only for a real Anthropic credit error. `ai_usage.source` records the calling module (pti_ai and walkaround now log through `advisor._remember`).
+- 30 Dec 2026: daily cap raised to $0.50 (her ask).

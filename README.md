@@ -334,7 +334,7 @@ this fleet outrank everything else. Without the key the list works exactly the
 same, minus those lines.
 
 Every call is priced and written to `ai_usage`, prompt cache writes and reads included, with `source` naming the module that
-made it. AI pauses for the rest of the day once the day's spend reaches `AI_DAILY_USD` (0.20), and also for 15 minutes after
+made it. AI pauses for the rest of the day once the day's spend reaches `AI_DAILY_USD` (0.50), and also for 15 minutes after
 Anthropic answers "credit balance is too low" (`advisor.over_budget`). The helper and the admin chat respect the same pause. Answers are also cached for seven days, so opening the
 same truck in the same place again costs nothing. A lookup is about a quarter of a
 cent.

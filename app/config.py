@@ -78,7 +78,7 @@ class Config:
     ANTHROPIC_API_KEY = os.environ.get("ANTHROPIC_API_KEY", "")
     AI_MODEL = os.environ.get("AI_MODEL", "claude-sonnet-5-5")
     AI_CHAT_MODEL = os.environ.get("AI_CHAT_MODEL", "") or os.environ.get("AI_MODEL", "claude-sonnet-5-5")
-    AI_DAILY_USD = float(os.environ.get("AI_DAILY_USD", "0.20"))
+    AI_DAILY_USD = float(os.environ.get("AI_DAILY_USD", "0.50"))
     SHOP_RADIUS_MILES = _int("SHOP_RADIUS_MILES", 50)
     DIESEL_PRICE = float(os.environ.get("DIESEL_PRICE", "3.85"))
     TRUCK_MPG = float(os.environ.get("TRUCK_MPG", "6.5"))
