@@ -1,6 +1,6 @@
 import json
 
-from . import advisor
+from . import advisor, config
 from .db import execute, insert, one, rows
 from .logs import get
 
@@ -251,8 +251,10 @@ def run_tool(block):
 def reply(chat_id, text):
     if not advisor.available():
         return "The assistant is off because no Anthropic key is set."
-    if advisor.over_budget():
+    if advisor.credit_problem():
         return "The AI credit has run out, so I can't answer right now."
+    if advisor.over_budget():
+        return f"Today's AI limit (${config.AI_DAILY_USD:.2f}) is used up. It resets at midnight UTC."
     past = history(chat_id)
     while past and past[0]["role"] != "user":
         past.pop(0)
