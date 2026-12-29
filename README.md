@@ -333,7 +333,7 @@ but the data above — no invented hours, prices or reviews — and past invoice
 this fleet outrank everything else. Without the key the list works exactly the
 same, minus those lines.
 
-Every call is priced and written to `ai_usage`. There is no daily cap any more (removed 27 Nov,
+Every call is priced and written to `ai_usage`, prompt cache writes and reads included. There is no daily cap any more (removed 27 Nov,
 her request): AI pauses only when Anthropic answers "credit balance is too low", and comes back on
 its own: a credit error pauses AI for 15 minutes, then the next call tries again (`advisor.over_budget` = `credit_problem`). Answers are also cached for seven days, so opening the
 same truck in the same place again costs nothing. A lookup is about a quarter of a
