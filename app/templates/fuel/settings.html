@@ -13,8 +13,6 @@
       <div class="form-grid">
         <label class="field full fuel-toggle"><input type="checkbox" name="fuel_assistant_enabled" {% if company.fuel_assistant_enabled %}checked{% endif %}>
           <span>Send fuel suggestions and weekly reports to drivers</span></label>
-        <label class="field full fuel-toggle"><input type="checkbox" name="trips_from_group" {% if company.trips_from_group %}checked{% endif %}>
-          <span>Plan trips from load posts in truck groups</span></label>
         {{ field('Suggest fuel at (% tank)', 'fuel_alert_percent', company.fuel_alert_percent, type='number', attrs='min="40" max="80"') }}
         {{ field('Search up to (miles)', 'fuel_search_miles', company.fuel_search_miles, type='number', attrs='min="20" max="400"') }}
         {{ field('Keep in reserve (% tank)', 'fuel_reserve_percent', company.fuel_reserve_percent, type='number', attrs='min="0" max="40"') }}

@@ -640,11 +640,10 @@ def running(truck):
 
 
 def run(force=False):
-    from . import trips
     sent = []
     for truck in ready_trucks(force):
         prefs = prefs_for(truck)
-        if trips.covers(truck) or on_hold(truck):
+        if on_hold(truck):
             continue
         if not force and not running(truck):
             continue

@@ -291,13 +291,10 @@ def cmd_followup(args):
     try:
         fueled = fuel_bot.run()
         reports = fuel_report.run()
-        from app import fuel_guard, trips
+        from app import fuel_guard
         guarded = fuel_guard.run()
         if guarded["alerts"]:
             print(f"fuel checks {guarded}")
-        followed = trips.follow()
-        if followed:
-            print(f"trips {followed}")
     except Exception:
         from app.logs import get
         get("fuel").exception("fuel run failed")
@@ -399,12 +396,6 @@ def handle_group_update(update, send):
             send(chat["id"], "Something went wrong with that. The office has been told.")
         return True
     if not command.startswith("/"):
-        from app import trips
-        try:
-            trips.from_group_post(chat["id"], message)
-        except Exception:
-            from app.logs import get
-            get("telegram-bot").exception("load post in %s failed", chat["id"])
         return True
     if command not in ("/truck", "/drivers"):
         return True

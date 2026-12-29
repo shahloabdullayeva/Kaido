@@ -457,6 +457,8 @@ does not flood anyone. Admins mark each one "Looks OK" or "Confirmed problem", w
 
 ## Trip planning
 
+Turned off since 29 Dec 2026: no trip plans are made or followed, and the Trips page is out of the menu.
+
 `app/trips.py`, the Trips page and `manage.py trip`. Paste a load as the load board or broker
 sends it (load ID, $rate, `PU1:` name / address / `FCFS:` or `APPT:` window, `DEL1:` ..., any
 number of stops), pick a truck, and Kaido plans the whole trip:

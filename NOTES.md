@@ -427,3 +427,6 @@ rather than an empty map.
 - 28 Dec 2026: she swapped @kaidofleet_bot for @kaidobookitbot in BOOKIT truck groups. UNIT_BOT_GROUPS=1 (config.GROUP_BOT_TOKENS): messages to a BOOKIT group go through @kaidobookitbot when getChatMember shows it is in the group (checked every 10 min), else @kaidofleet_bot. BOOKIT alerts group and BOOKIT people stay on @kaidofleet_bot.
 - 29 Dec 2026: low-fuel check only trusts readings taken while driving (>5 mph, truck moving now) and not rising; stops the false 8305 cards sent while parked (gauge settling 47->36%) and while the gauge recovered after a long stop.
 - 29 Dec 2026: Fuel settings group list shows only the viewed company's groups (its trucks, its alerts group, unlinked groups whose title matches one of its units; none unlinked for company-bot companies like Nigsam).
+
+## Trip plans off (29 Dec 2026)
+- Her ask: "lets not do trip plans at all". Load posts in truck groups no longer make trip plans (manage.py ignores non-command group text), the sync no longer runs `trips.follow()`, fuel cards no longer skip trucks on a trip, the Trips menu item and the "Plan trips from load posts" setting are gone, `trips_from_group` is false for every company, and the two open DFK trips (178, 179) were cancelled. The trips module stays because the load status updater uses its parsing, geocoding and routing.
