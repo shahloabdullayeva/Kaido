@@ -430,3 +430,6 @@ rather than an empty map.
 
 ## Trip plans off (29 Dec 2026)
 - Her ask: "lets not do trip plans at all". Load posts in truck groups no longer make trip plans (manage.py ignores non-command group text), the sync no longer runs `trips.follow()`, fuel cards no longer skip trucks on a trip, the Trips menu item and the "Plan trips from load posts" setting are gone, `trips_from_group` is false for every company, and the two open DFK trips (178, 179) were cancelled. The trips module stays because the load status updater uses its parsing, geocoding and routing.
+
+## AI cost log counts prompt cache (30 Dec 2026)
+- `advisor._remember` and `_cost` now include cache writes (1.25x input) and cache reads (0.05x on Sonnet/Opus 5.5, else 0.1x); before, only uncached input was counted, so the admin chat and helper (both use cache_control) were under-recorded.

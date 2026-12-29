@@ -86,15 +86,25 @@ def over_budget():
     return credit_problem() is not None
 
 
+CACHE_READ = {"claude-sonnet-5-5": 0.05, "claude-opus-5-5": 0.05}
+
+
+def _cache_tokens(usage):
+    return (getattr(usage, "cache_creation_input_tokens", 0) or 0), (getattr(usage, "cache_read_input_tokens", 0) or 0)
+
+
 def _cost(usage, model=MODEL):
     per_input, per_output = PRICES.get(model, (5.0, 25.0))
-    return (usage.input_tokens * per_input + usage.output_tokens * per_output) / 1_000_000
+    written, read = _cache_tokens(usage)
+    inputs = usage.input_tokens + written * 1.25 + read * CACHE_READ.get(model, 0.1)
+    return (inputs * per_input + usage.output_tokens * per_output) / 1_000_000
 
 
 def _remember(usage, model=MODEL):
+    written, read = _cache_tokens(usage)
     execute(
         "insert into ai_usage (model, input_tokens, output_tokens, cost_usd) values (%s, %s, %s, %s)",
-        (model, usage.input_tokens, usage.output_tokens, _cost(usage, model)),
+        (model, usage.input_tokens + written + read, usage.output_tokens, _cost(usage, model)),
     )
 
 
