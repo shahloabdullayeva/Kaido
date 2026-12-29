@@ -1169,10 +1169,6 @@ Her writing style lives in `.helper_style` (mode 600, not in git, since it quote
 The session is stored in `.helper_session` (mode 600, not in git). Telegram > Devices shows it as `HELPER_DEVICE` (default "Rocky Linux Server", with the version from /etc/os-release); the app name next to it is the title of the my.telegram.org app behind `HELPER_API_ID`. `HELPER_API_ID`/`HELPER_API_HASH` are her
 my.telegram.org app keys. Log: `logs/helper.log`.
 
-## Load status updater
-
-Deleted on 30 Dec 2026: the service, code and Telegram session are gone, and the account was logged out.
-
 ## Unit bot (Samsara check)
 
 A second Telegram bot, separate from @kaidofleet_bot. Add it to any group and tag it with one or more units:
