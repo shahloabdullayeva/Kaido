@@ -333,9 +333,9 @@ but the data above — no invented hours, prices or reviews — and past invoice
 this fleet outrank everything else. Without the key the list works exactly the
 same, minus those lines.
 
-Every call is priced and written to `ai_usage`, prompt cache writes and reads included. There is no daily cap any more (removed 27 Nov,
-her request): AI pauses only when Anthropic answers "credit balance is too low", and comes back on
-its own: a credit error pauses AI for 15 minutes, then the next call tries again (`advisor.over_budget` = `credit_problem`). Answers are also cached for seven days, so opening the
+Every call is priced and written to `ai_usage`, prompt cache writes and reads included, with `source` naming the module that
+made it. AI pauses for the rest of the day once the day's spend reaches `AI_DAILY_USD` (0.20), and also for 15 minutes after
+Anthropic answers "credit balance is too low" (`advisor.over_budget`). The helper and the admin chat respect the same pause. Answers are also cached for seven days, so opening the
 same truck in the same place again costs nothing. A lookup is about a quarter of a
 cent.
 
@@ -412,7 +412,7 @@ Telegram; replacing it kills the old one. The checklist is the 11 FMCSA 396.11 i
 in three sections. Each item needs a photo or a video (videos up to 50 MB), every
 defect needs a photo and a note, and N/A is only allowed on coupling.
 
-Claude (`AI_PHOTO_MODEL`, Opus 5.5 by default) checks every photo in the background
+Claude (`AI_PHOTO_MODEL`, Haiku 5.5 by default) checks every photo in the background
 job and flags any that do not show what the item asks for: about 1.5 to 4 cents a
 PTI. If the Anthropic credit runs out, checks wait until it is topped up.
 
@@ -1061,7 +1061,7 @@ walkaround, and the phone camera opens. Each step (`app/walkaround.py` DEFAULT_S
 left side and drives, left trailer tires, rear with lights, right side, right steer, dash with the engine running) shows a
 big arrow and short text and is spoken by the browser in English, Russian or Uzbek (Latin script; picked from the phone language,
 EN/RU/UZ switch on the first screen, which also lists the steps; a phone with no Uzbek or Russian voice shows the text without speaking it). About every two seconds a 768px frame goes to `/walk/check`, where Claude
-(`AI_PHOTO_MODEL`, Sonnet 5.5) says whether the step's part is in frame and names any obvious problem; the step moves
+(`AI_PHOTO_MODEL`, Haiku 5.5) says whether the step's part is in frame and names any obvious problem; the step moves
 on when it is confirmed, or after about 9 seconds (5 without AI). There is no Skip button. At most 4 checks per step, 60 per walkaround.
 Upload from gallery takes several photos or one or two videos: the phone cuts each video into frames and reads the
 time and GPS from photo EXIF and MP4 metadata, so only small JPEGs are sent. The last step is optional: "Anything
@@ -1127,7 +1127,7 @@ The manual PDF is served from `uploads/learn/Fleet_From_Scratch.pdf` at `/learn/
 `HELPER_GROUPS` as if she were typing. It waits for the pace in `helper_settings` (default 12 s) after the last message so a burst of
 photos and text is read together, then reads the last 40 messages, the new photos, 4 frames from each video and a
 transcript of voice and video sound (faster-whisper "small", local). Claude (`HELPER_MODEL`, default
-claude-opus-5-5) decides: reply, stay quiet, or hand off. Hand-offs (shops, towing, money, approvals, loads, pay,
+claude-sonnet-5-5) decides: reply, stay quiet, or hand off. Hand-offs (shops, towing, money, approvals, loads, pay,
 a sincere "are you a bot", anything unsafe) get at most a short holding line in the group and a note in her notes group
 (Saved Messages if no notes group is set). It never answers bots, pauses `HELPER_PAUSE_MINUTES` (10) in a group after she writes there herself, and
 sends at most `HELPER_MAX_PER_HOUR` (60) messages per group an hour (when it hits that it says so once in the notes group, and the same for an empty Anthropic balance). Turns in one group run one at a time, so a burst never gets two answers.

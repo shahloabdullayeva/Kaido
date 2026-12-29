@@ -208,15 +208,9 @@ def available():
     return advisor.available() and not advisor.over_budget()
 
 
-def _cost(usage):
-    per_input, per_output = PRICES.get(MODEL, (5.0, 25.0))
-    return (usage.input_tokens * per_input + usage.output_tokens * per_output) / 1_000_000
-
 
 def _remember(usage):
-    execute("insert into ai_usage (model, input_tokens, output_tokens, cost_usd) values (%s, %s, %s, %s)",
-            (MODEL, usage.input_tokens, usage.output_tokens, _cost(usage)))
-    return _cost(usage)
+    return advisor._remember(usage, MODEL, "walkaround")
 
 
 def _jpeg(data, edge):

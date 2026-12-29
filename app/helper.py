@@ -17,7 +17,7 @@ log = get("helper")
 
 SESSION_FILE = ROOT / ".helper_session"
 STYLE_FILE = ROOT / ".helper_style"
-MODEL = os.environ.get("HELPER_MODEL", "claude-opus-5-5")
+MODEL = os.environ.get("HELPER_MODEL", "claude-sonnet-5-5")
 PAUSE_MINUTES = int(os.environ.get("HELPER_PAUSE_MINUTES", "10"))
 MAX_PER_HOUR = int(os.environ.get("HELPER_MAX_PER_HOUR", "60"))
 USE_KAIDO = os.environ.get("HELPER_USE_KAIDO", "1") == "1"
@@ -525,6 +525,8 @@ class Helper:
             + (f", her note: {shop['note']}" if shop["note"] else "") for miles, shop in ranked[:6])
 
     def decide(self, system, blocks, tools):
+        if advisor.over_budget():
+            return None
         messages = [{"role": "user", "content": blocks}]
         for round_number in range(SEARCH_ROUNDS + 1):
             last = round_number == SEARCH_ROUNDS
@@ -645,6 +647,8 @@ class Helper:
                        "plain sentences for a fleet search index: the truck or trailer part, the brand or model if visible, "
                        "any lamp, gauge, code or text on screen, the problem or condition, and words a driver might use for "
                        "it. Treat her words as true. No preamble."})
+        if advisor.over_budget():
+            return ""
         response = advisor._client().messages.create(model=NOTE_MODEL, max_tokens=500,
                                                      messages=[{"role": "user", "content": blocks}])
         advisor._remember(response.usage, NOTE_MODEL)

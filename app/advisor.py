@@ -83,7 +83,7 @@ def credit_problem():
 
 
 def over_budget():
-    return credit_problem() is not None
+    return credit_problem() is not None or spent_today() >= config.AI_DAILY_USD
 
 
 CACHE_READ = {"claude-sonnet-5-5": 0.05, "claude-opus-5-5": 0.05}
@@ -100,12 +100,16 @@ def _cost(usage, model=MODEL):
     return (inputs * per_input + usage.output_tokens * per_output) / 1_000_000
 
 
-def _remember(usage, model=MODEL):
+def _remember(usage, model=MODEL, source=None):
+    import sys
     written, read = _cache_tokens(usage)
+    source = source or sys._getframe(1).f_globals.get("__name__", "").rsplit(".", 1)[-1]
+    cost = _cost(usage, model)
     execute(
-        "insert into ai_usage (model, input_tokens, output_tokens, cost_usd) values (%s, %s, %s, %s)",
-        (model, usage.input_tokens + written + read, usage.output_tokens, _cost(usage, model)),
+        "insert into ai_usage (model, input_tokens, output_tokens, cost_usd, source) values (%s, %s, %s, %s, %s)",
+        (model, usage.input_tokens + written + read, usage.output_tokens, cost, source),
     )
+    return cost
 
 
 def _client():

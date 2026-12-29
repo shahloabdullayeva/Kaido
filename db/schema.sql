@@ -399,6 +399,7 @@ create table if not exists ai_usage (
   created_at timestamptz not null default now()
 );
 create index if not exists ai_usage_day_idx on ai_usage (created_at desc);
+alter table ai_usage add column if not exists source text;
 
 create table if not exists ai_cache (
   cache_key text primary key,

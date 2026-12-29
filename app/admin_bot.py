@@ -6,9 +6,9 @@ from .logs import get
 
 log = get("admin-bot")
 
-HISTORY_TURNS = 12
+HISTORY_TURNS = 4
 SQL_ROWS = 200
-MAX_STEPS = 12
+MAX_STEPS = 6
 
 SYSTEM = """You are Kaido, the fleet assistant for the office, talking on Telegram with one of the owners.
 Answer like a chat: one to three short lines, plain text, no emojis, no markdown, no headings.
@@ -266,7 +266,7 @@ def reply(chat_id, text):
     for _ in range(MAX_STEPS):
         try:
             response = client.messages.create(
-                model=advisor.CHAT_MODEL, max_tokens=4000, system=system, tools=TOOLS,
+                model=advisor.CHAT_MODEL, max_tokens=1500, system=system, tools=TOOLS,
                 messages=messages, output_config={"effort": "medium"},
             )
         except Exception as err:

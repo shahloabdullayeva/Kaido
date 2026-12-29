@@ -16,7 +16,6 @@ from .telegram import send
 log = get("pti-ai")
 
 MODEL = config.AI_PHOTO_MODEL
-PRICES = {"claude-opus-5-5": (4.0, 20.0), "claude-sonnet-5-5": (2.0, 10.0), "claude-haiku-4-5": (1.0, 5.0)}
 EDGE = 1024
 MAX_IMAGES = 12
 
@@ -66,10 +65,6 @@ def _jpeg_b64(path):
     image.convert("RGB").save(out, "JPEG", quality=80)
     return base64.standard_b64encode(out.getvalue()).decode()
 
-
-def _cost(usage):
-    per_input, per_output = PRICES.get(MODEL, (5.0, 25.0))
-    return (usage.input_tokens * per_input + usage.output_tokens * per_output) / 1_000_000
 
 
 def _photos(inspection):
@@ -135,10 +130,7 @@ def review(inspection_id):
         log.warning("photo review for inspection %s failed: %s", inspection_id, err)
         execute("update inspections set ai_status = 'failed' where id = %s", (inspection_id,))
         return None
-    execute(
-        "insert into ai_usage (model, input_tokens, output_tokens, cost_usd) values (%s, %s, %s, %s)",
-        (MODEL, response.usage.input_tokens, response.usage.output_tokens, _cost(response.usage)),
-    )
+    advisor._remember(response.usage, MODEL, "pti_ai")
     parsed = response.parsed_output
     if response.stop_reason == "refusal" or parsed is None:
         execute("update inspections set ai_status = 'failed', ai_checked_at = now() where id = %s", (inspection_id,))

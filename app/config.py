@@ -60,7 +60,7 @@ class Config:
     FUEL_AUTOSEND = os.environ.get("FUEL_AUTOSEND", "") == "1"
     MUTE_NEW_GROUPS = os.environ.get("MUTE_NEW_GROUPS", "") == "1"
     TEST_GROUPS = {int(x) for x in os.environ.get("TEST_GROUPS", "").replace(" ", "").split(",") if x}
-    AI_PHOTO_MODEL = os.environ.get("AI_PHOTO_MODEL", "claude-sonnet-5-5")
+    AI_PHOTO_MODEL = os.environ.get("AI_PHOTO_MODEL", "claude-haiku-5-5")
     CODE_TTL_MINUTES = _int("CODE_TTL_MINUTES", 10)
     SESSION_IDLE_HOURS = _int("SESSION_IDLE_HOURS", 12)
     SESSION_MAX_HOURS = _int("SESSION_MAX_HOURS", 168)
